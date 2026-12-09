@@ -6,6 +6,15 @@ import {activateAudio,eventSound,menuMusic,selectionVoice,connectOpening,setVolu
 
 export const production=document.documentElement.classList.contains('production');
 const root=document.querySelector('#console'),page=document.querySelector('#consolePage'),video=document.querySelector('#panorama');
+// Keep the decoded last frame in the document underneath the movie. Switching
+// to a CSS URL here forces some browsers to revalidate it on the title frame.
+const promoStill=new Image();
+let stillReady=false;
+if(production){
+ promoStill.id='promoStill';promoStill.alt='';promoStill.decoding='sync';
+ promoStill.src='/shell/promo-title.png';video.before(promoStill);
+ promoStill.decode().then(()=>{stillReady=true;if(state==='title')video.hidden=true;}).catch(()=>{});
+}
 export const setup={players:['mario','luigi'],bags:['mario','luigi'],course:'course01',format:'stroke',holes:3,start:1,tee:0,pin:0,wind:0,specialShots:true,headerUnit:'yd'};
 const courseIds=hosted?['course01']:['course01','course02','course03','course04','course05','course08'];
 const names=['Bonny Greens','Ridgerock Lake','Balmy Dunes','Wildweather Woods','Bowser Highlands','All-Star Summit'];
@@ -66,7 +75,8 @@ function go(next,index=0){
  const scenery=['opening','title','main','setup','assignment','characters','equipment','courses','rules','settings','progress'];
  root.classList.toggle('scenic',scenery.includes(next));
  const movie=next==='opening'?'/shell/promo.mp4':scenery.includes(next)&&next!=='title'&&next!=='rules'?'/shell/mainmenu.webm':'';
- video.hidden=!movie;
+ const holdEnding=next==='title'&&!stillReady&&video.getAttribute('src')==='/shell/promo.mp4';
+ video.hidden=!movie&&!holdEnding;
  if(movie){if(video.getAttribute('src')!==movie)video.src=movie;video.loop=next!=='opening';video.play().catch(()=>{});}else video.pause();
  page.replaceChildren();views[next]();if(next==='pause'||next==='pauseRules'||origin==='pause'&&['scorecard','controls','settings'].includes(next))pauseHeader(page,({pause:'give',pauseRules:'rule',scorecard:'score',controls:'tut',settings:'tut'})[next]);select(index);if(changed)void openTransition(next);
 }
@@ -98,7 +108,6 @@ function cycle(label,values,key,format=v=>v){
 let ready;const attached=new Promise(resolve=>ready=resolve);
 async function launch(next=false){go('loading');stopCourseAudio();await attached;api.start(next);}
 views.opening=()=>{
- const still=new Image();still.src='/shell/promo-title.png';
  button('Skip',()=>go('title'));
  const enable=button('Enable sound',()=>{video.muted=false;void video.play().catch(()=>{});enable.hidden=true;select(0);});enable.classList.add('soundActivation');
  video.onended=()=>{if(state==='opening')go('title');};

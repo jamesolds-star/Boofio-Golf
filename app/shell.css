@@ -15,7 +15,9 @@
 #console .courseGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:1em}
 #console .courseGrid .choice{min-width:0;flex-direction:column;gap:.25em}
 #console .courseGrid img{max-width:20vw;max-height:15vh}
-#console[data-state=title]{background:black url('/shell/promo-title.png') center / contain no-repeat}
+#console[data-state=title]{background:#000}
+#promoStill{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:black;display:none}
+#console:is([data-state=opening],[data-state=title]) #promoStill{display:block}
 #console[data-state=title] #consolePage,#console[data-state=opening] #consolePage{position:absolute;inset:0;padding:0;pointer-events:none}
 #console[data-state=title] button,#console[data-state=opening] button{pointer-events:auto;position:absolute;min-width:0;background:#17212ab3;color:white;border:0;text-shadow:0 1px 2px black}
 #console[data-state=title] button{top:calc(50% + min(10.625vw,18.89vh));left:calc(50% + min(26.04vw,46.3vh));transform:translate(-50%,-50%)}
