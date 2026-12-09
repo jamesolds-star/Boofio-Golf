@@ -1,0 +1,12 @@
+{
+  "name": "boofio-golf",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-09",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./dist", "binding": "STATIC", "run_worker_first": true, "not_found_handling": "none" },
+  "r2_buckets": [{ "binding": "ASSETS_BUCKET", "bucket_name": "boofio-golf-assets" }],
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "GolfRoom" }] },
+  "migrations": [{ "tag": "golf-rooms-v1", "new_sqlite_classes": ["GolfRoom"] }],
+  "observability": {"enabled":false}
+}
