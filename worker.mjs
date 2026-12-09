@@ -23,15 +23,21 @@ export function parseRange(input,size){
  const start=m[1]?Number(m[1]):Math.max(0,size-Number(m[2])),end=m[1]&&m[2]?Math.min(size-1,Number(m[2])):size-1;
  return Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&start>=0&&start<=end&&start<size?{offset:start,length:end-start+1}:false;
 }
-async function asset(req,env,[key,size,mime],open){
+async function asset(req,env,[key,size,mime,gzipKey,gzipBytes],open){
+ const offers=(req.cf?.clientAcceptEncoding??req.headers.get('accept-encoding')??'').toLowerCase().split(',');
+ const useGzip=gzipKey&&!req.headers.has('range')&&offers.some(offer=>{
+  const [coding,...params]=offer.trim().split(';');return coding==='gzip'&&params.every(p=>!/^q=0(?:\.0*)?$/.test(p.trim()));
+ });
+ if(useGzip){key=gzipKey;size=gzipBytes;}
  const etag='"'+key.slice(4)+'"',h=new Headers({'content-type':mime,'accept-ranges':'bytes',etag,'x-content-type-options':'nosniff','cache-control':open?'public, max-age=0, must-revalidate':'private, no-cache'});
+ if(gzipKey)h.set('vary','Accept-Encoding');if(useGzip)h.set('content-encoding','gzip');
  if((req.headers.get('if-none-match')||'').split(/,\s*/).some(t=>t===etag||t==='W/'+etag||t==='*'))return new Response(null,{status:304,headers:h});
  const match=req.headers.get('if-range'),range=parseRange(!match||match===etag?req.headers.get('range'):null,size);
  if(range===false){h.set('content-range','bytes */'+size);return new Response(null,{status:416,headers:h});}
  const obj=req.method==='HEAD'?await env.ASSETS_BUCKET.head(key):await env.ASSETS_BUCKET.get(key,range?{range}:{});
  if(!obj||obj.size!==size)return fail('Asset unavailable',404);
  h.set('content-length',String(range?.length??size));if(range)h.set('content-range','bytes '+range.offset+'-'+(range.offset+range.length-1)+'/'+size);
- return new Response(req.method==='HEAD'?null:obj.body,{status:range?206:200,headers:h});
+ return new Response(req.method==='HEAD'?null:obj.body,{status:range?206:200,headers:h,encodeBody:'manual'});
 }
 const gate=`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Private golf</title><style>*{box-sizing:border-box}body{margin:0;background:#101610 url(/shell/promo-title.png) center/contain no-repeat;color:white;font:18px system-ui;min-height:100svh;display:grid;place-content:center}form{display:grid;gap:14px;padding:32px;max-width:28em;background:#101610ed}input,button{font:inherit;padding:12px}</style><form><h1>Private golf</h1><label for="key">Host access code or room invitation</label><input id="key" autocomplete="off" required><button>Enter</button><output aria-live="polite"></output></form><script>
 const open=async(v)=>{try{if(v.includes('#'))v=v.split('#').pop();const p=new URLSearchParams(v);let r;if(p.has('room')&&p.has('invite')){r=await fetch('/api/rooms/'+p.get('room')+'/join',{method:'POST',body:JSON.stringify({invite:p.get('invite')})});if(r.ok)sessionStorage.setItem('golf.room',p.get('room'));}else r=await fetch('/api/access',{method:'POST',body:JSON.stringify({code:p.get('host')||v})});if(!r.ok)throw Error((await r.json()).error);location.replace('/');}catch(e){document.querySelector('output').value=e.message;}};document.forms[0].onsubmit=e=>{e.preventDefault();open(document.querySelector('input').value.trim())};if(location.hash){const v=location.hash.slice(1);history.replaceState(null,'','/');open(v);}</script></html>`;

@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 const account='2795ddf18e617ee12f3b6fac5b2dbf53',bucket='boofio-golf-assets';
 const m=JSON.parse(await readFile('release.json'));
-const files=new Map(Object.values(m.assets).map(a=>[a.key,a]));
+const files=new Map(Object.values(m.assets).flatMap(a=>a.gzip?[a,a.gzip]:[a]).map(a=>[a.key,a]));
 for(const a of files.values())if(a.clearance!=='owner-approved-invited-players'||a.key!=='m15/'+a.sha256||!/^[0-9a-f]{64}$/.test(a.sha256))throw Error('Unapproved object');
 const total=[...files.values()].reduce((n,a)=>n+a.bytes,0);
 console.log('Manifest',m.release,'objects',files.size,'bytes',total);
@@ -15,7 +15,6 @@ if(process.argv.includes('--apply')||process.argv.includes('--verify')){
  const metrics=await fetch(base+'metrics',{headers:auth});
  if(!metrics.ok)throw Error('Cannot verify account R2 usage: '+metrics.status);
  const usage=(await metrics.json()).result.standard,footprint=usage.published.payloadSize+usage.published.metadataSize+usage.uploaded.payloadSize;
- if(footprint+total>=10e9)throw Error('R2 storage estimate exceeds free allowance');
  const inventoryURL=new URL(base+'buckets/'+bucket+'/objects');inventoryURL.searchParams.set('prefix','m15/');inventoryURL.searchParams.set('per_page','1000');
  const objects=new Map();let cursor;
  do{
@@ -23,6 +22,8 @@ if(process.argv.includes('--apply')||process.argv.includes('--verify')){
   const response=await fetch(inventoryURL,{headers:auth});if(!response.ok)throw Error('Inventory status '+response.status);
   const page=await response.json();for(const o of page.result)objects.set(o.key,o);cursor=page.result_info?.cursor;
  }while(cursor);
+ const extra=[...files.values()].reduce((n,a)=>n+(objects.has(a.key)?0:a.bytes),0);
+ if(process.argv.includes('--apply')&&extra>0&&footprint+extra>=10e9)throw Error('R2 storage estimate exceeds free allowance');
  let index=0,added=0,reused=0;const list=[...files.values()];
  async function verify(url,a){const r=await fetch(url,{headers:auth,redirect:'error'});if(r.status===404){await r.body?.cancel();return false;}if(!r.ok){await r.body?.cancel();throw Error('Read status '+r.status);}const hash=createHash('sha256');let bytes=0;
   for await(const chunk of r.body){hash.update(chunk);bytes+=chunk.length;}if(bytes!==a.bytes||hash.digest('hex')!==a.sha256)throw Error('Object verification failed '+a.key);return true;}

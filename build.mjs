@@ -11,6 +11,11 @@ const routes={};
 for(const [url,a] of Object.entries(manifest.assets)){
  if(!/^\/[\w./-]+$/.test(url)||url.includes('..')||a.clearance!=='owner-approved-invited-players'||!a.sources?.length||!Number.isSafeInteger(a.bytes)||a.bytes<=0||a.key!=='m15/'+a.sha256||!/^[0-9a-f]{64}$/.test(a.sha256))throw Error('Unapproved route '+url);
  routes[url]=[a.key,a.bytes,a.mime];
+ if(a.gzip){
+  const g=a.gzip;
+  if(g.clearance!==a.clearance||g.key!=='m15/'+g.sha256||!/^[0-9a-f]{64}$/.test(g.sha256)||!Number.isSafeInteger(g.bytes)||g.bytes<=0||g.bytes>=a.bytes)throw Error('Invalid transport variant '+url);
+  routes[url].push(g.key,g.bytes);
+ }
 }
 const out=path.join(root,'dist');
 await rm(out,{recursive:true,force:true});await mkdir(out);
