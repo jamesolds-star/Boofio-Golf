@@ -113,6 +113,11 @@ function paintPicture(ctx,p,scene,o,x,y,w,h){
   ctx.translate(x+(sw<0?w:0),y+(sh<0?h:0));ctx.scale(Math.sign(sw),Math.sign(sh));
   ctx.globalAlpha*=ink[3]/255;
   const tile=!o.src && sampler?.startsWith('panel_') && sampler.endsWith('^c')?panelRamp(img,ink,o.black??m.black):tint(img,ink,o.mask||(!o.src && /\^[str]$/.test(sampler)));
+  if(o.repeatDegrees!==undefined){
+   const pattern=ctx.createPattern(tile,'repeat');
+   pattern.setTransform(new DOMMatrix().rotate(o.repeatDegrees));
+   ctx.fillStyle=pattern;ctx.fillRect(0,0,w,h);return;
+  }
   ctx.drawImage(tile,Math.min(u,U)*img.width,Math.min(v,V)*img.height,Math.abs(sw),Math.abs(sh),0,0,w,h);
  }else if(!sampler){
   ctx.fillStyle=fill(ctx,p.colors.map(c=>colour(c,ink)),x,y,w,h);
@@ -171,7 +176,7 @@ function opticalText(ctx,text,inset){
 }
 function paintText(ctx,p,scene,o,x,y,w,h){
  if(!o.text)return;
- const [sx,sy,tracking]=p.metrics,font=p.font.split('.')[0];
+ const [sx,sy,tracking]=p.metrics,font=o.font??p.font.split('.')[0];
  const cellScale=o.cellScale??(font==='logona'?.72:.84);
  ctx.font=(sy*cellScale)+'px '+font;ctx.fontKerning='normal';ctx.letterSpacing=tracking+'px';
  const align=p.alignment&3;
@@ -180,14 +185,17 @@ function paintText(ctx,p,scene,o,x,y,w,h){
  const tm=ctx.getTransform();
  const aspect=o.square?Math.hypot(tm.c,tm.d)/Math.hypot(tm.a,tm.b):1;
  const scale=(o.advanceScale??1)*Math.min(aspect*sx/sy,w/Math.max(1,width));
- const advance=sy*cellScale+p.metrics[3],block=hmt.actualBoundingBoxAscent+hmt.actualBoundingBoxDescent+(lines.length-1)*advance;
+ const advance=o.lineHeight??(sy*cellScale+p.metrics[3]),block=hmt.actualBoundingBoxAscent+hmt.actualBoundingBoxDescent+(lines.length-1)*advance;
  const vert=(p.alignment>>2)&3;
  const ty=y+(h-block)*(anchor[vert]??.5)+hmt.actualBoundingBoxAscent;
  ctx.translate(x+w*anchor[align],ty+(o.baselineShift??0));ctx.scale(scale,1);
  ctx.fillStyle=fill(ctx,p.colors.map(c=>colour(c,o.tint??materialInk(scene.materials[p.material].rgba))),0,-sy/2,w,sy);
  if(o.outline){ctx.lineJoin='round';ctx.lineWidth=o.outline;ctx.strokeStyle='rgba(16,18,24,.86)';lines.forEach((line,i)=>ctx.strokeText(line,0,i*advance));}
- if(o.edgeInset && lines.length===1 && typeof ctx.fillStyle==='string')opticalText(ctx,lines[0],o.edgeInset);
- else lines.forEach((line,i)=>ctx.fillText(line,0,i*advance));
+ for(const [i,line] of lines.entries()){
+  if(i)ctx.translate(0,advance);
+  if(o.edgeInset && typeof ctx.fillStyle==='string')opticalText(ctx,line,o.edgeInset);
+  else ctx.fillText(line,0,0);
+ }
 }
 export function paintScene(ctx,key,bindings={},motions=[],parts={}){
  const scene=scenes[key];if(!scene)return;
@@ -393,7 +401,21 @@ export function pauseHeader(page,selected){
   parts['prt_icon_'+id]=[{p_bg:{round:true},p_icon:{src:'/shell/pause-'+type+'.png',mask:true}},[[(chosen?'on_':'off_')+type]]];
   parts['prt_wname_'+id]=[{t_wname:{text:labels[index]}},[[chosen?type:'off']]];
  }
- const draw=()=>paintScene(canvasFor(holder,'nativePause'),'glf_sd_menu',{n_window:{visible:false},n_guide:{visible:false}},[['default'],['open']],{prt_top:[{},[['icon_4']],parts]});
+ const draw=()=>{
+  const ctx=canvasFor(holder,'nativePause');
+  paintScene(ctx,'glf_sd_menu',{n_window:{visible:false},n_guide:{visible:false}},[['default'],['open']],{prt_top:[{},[['icon_4']],parts]});
+  if(page.parentElement.dataset.state!=='pauseRules')return;
+  // glf_sd_menu places the selected window on n_window_02.
+  const panes=scenes.glf_sd_menu.panes;
+  const window=panes.find(p=>p.name==='n_window').transform,slot=panes.find(p=>p.name==='n_window_02').transform;
+  ctx.save();ctx.translate(window[0]+slot[0],-window[1]-slot[1]);
+  paintScene(ctx,'glf_sdw_rule',{
+   p_bg_patt:{repeatDegrees:-10},
+   t_header:{text:page.querySelector('h1').textContent,font:'logona_h',cellScale:.60,baselineShift:9},
+   t_content:{text:page.querySelector('.detail').innerText,cellScale:.69,advanceScale:.9,lineHeight:60,baselineShift:3,edgeInset:1}
+  });
+  ctx.restore();
+ };
  menuSurfaces.set(holder,draw);draw();
 }
 export function loadingTip(page){

@@ -175,4 +175,6 @@
 #console:is([data-state=pause],[data-state=pauseRules]) h1{margin:0 0 1vh;background:#1474a2;color:white;font:700 3.9vh Logona,sans-serif;padding:1vh 2vw;text-shadow:none}
 #console[data-state=pause] .context,#console[data-state=pauseRules] .context{display:none}
 #console[data-state=pause] .choice{min-height:4.3vh;flex-shrink:0;font-size:2.65vh;box-shadow:none}
-#console[data-state=pauseRules] p.detail{flex:1;display:flex;align-items:center;margin:2vh 0;padding:2vh 3vw;border:2px solid #287c96;background:#fffdfd;color:#222;font:4.5vh Logona,sans-serif;text-shadow:none}
+#console[data-state=pauseRules] #consolePage{inset:0;width:100%;height:100%;transform:none;background:transparent;padding:0;pointer-events:none}
+#console[data-state=pauseRules] #consolePage :is(h1,.detail){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre}
+#console[data-state=pauseRules] .back{pointer-events:auto;min-height:0;padding:.15em .4em;background:transparent;border:0;color:white;text-shadow:0 1px 3px #111}

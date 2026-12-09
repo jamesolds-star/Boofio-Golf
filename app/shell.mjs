@@ -231,7 +231,7 @@ views.intro=()=>{
  button('Skip flyover',()=>api.skip());
 };
 views.pause=()=>{header('Paused',cname(setup.course));button('Resume',back);for(const [name,id] of [['Scorecard','scorecard'],['Controls','controls'],['Audio & display','settings']])button(name,()=>{origin='pause';go(id);});for(const name of (online.id?['Return to main menu']:['Restart round','Return to main menu']))button(name,()=>{confirmAction=name;go('confirm');});button('Rules of Play',()=>go('pauseRules'));if(!online.id)for(const name of ['Change golfers','Change course'])button(name,()=>{confirmAction=name;go('confirm');});};
-views.pauseRules=()=>{header('Rules of Play','');note('Get the ball into the hole using as few strokes as possible. The standard, traditional style of golf.');footer();};
+views.pauseRules=()=>{header('Rules of Play','');note('Get the ball into the hole using as few strokes as\npossible. The standard, traditional style of golf.');footer();};
 views.confirm=()=>{header(confirmAction+'?');note('Current round progress will be lost.');button('Keep playing',()=>go('pause'));button('Confirm',()=>{if(confirmAction==='Restart round')launch();else if(confirmAction==='Change golfers'||confirmAction==='Change course'){api.leave();stopCourseAudio();if(confirmAction==='Change golfers')beginCharacters();else go('courses');}else leave();});};
 function leave(){if(online.id){leaveRoom();launchedEpoch=null;networkLabel.hidden=true;}api.leave();stopCourseAudio();menuMusic(true);go('main');}
 function scores(){
