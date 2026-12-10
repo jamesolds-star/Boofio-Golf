@@ -1,10 +1,12 @@
+import {puttSetting} from './putting.mjs';
 import {specialShots,shapeSections,currentRatings} from './standard_ratings.mjs';
 // A transport-neutral contract for settled positions and owner-issued shot commands.
 const legacyAssets='super-rush-4.0.0/terrain-physics-v2';
 const fieldsVersion='super-rush-4.0.0/traditional-fields-v4';
 const rosterVersion='super-rush-4.0.0/standard-roster-v5';
-export const assetVersion='super-rush-4.0.0/fruit-flight-v6';
-const hasRatings=state=>state.assetVersion===assetVersion || state.assetVersion===rosterVersion;
+const fruitVersion='super-rush-4.0.0/fruit-flight-v6';
+export const assetVersion='super-rush-4.0.0/putt-range-v7';
+const hasRatings=state=>[assetVersion,fruitVersion,rosterVersion].includes(state.assetVersion);
 export const schemaVersion=2;
 
 export function snapshot({course,hole,tee,pin=0,cup,honour,active,sequence,seed,weather,format,firstHole,lastHole,players,golfers,bags,scores,phase,ratingVersion=currentRatings,specialRules=false,energy=[0,0],zones=[]}){
@@ -21,6 +23,7 @@ export function snapshot({course,hole,tee,pin=0,cup,honour,active,sequence,seed,
 export function shotCommand(state,input){
   return {version:state.version,assetVersion:state.assetVersion,course:state.course,hole:state.hole,tee:state.tee,pin:state.pin??0,sequence:state.sequence,
     player:state.active,equipment:state.players[state.active].equipment,seed:state.seed,
+    ...(input.puttRange!=null?{puttRange:input.puttRange}:{}),
     club:input.club,aim:input.aim,power:input.power,spin:input.spin,shape:input.shape,loft:input.loft??0,
     ...(input.rated?{rated:true,...(hasRatings(state)?{ratingVersion:state.ratingVersion??currentRatings}:{})}:{}),...(input.sections?{sections:input.sections.map(v=>[...v])}:{}),...(input.special?{special:input.special}:{})};
 }
@@ -32,9 +35,10 @@ export function acceptsShot(state,command,seat,clubs){
   const legacy=state.version===1 && state.assetVersion===legacyAssets;
   if(legacy){
     if(command.rated!==undefined || command.sections!==undefined || command.special!==undefined)return false;
-  }else if(state.version!==schemaVersion || ![fieldsVersion,rosterVersion,assetVersion].includes(state.assetVersion))return false;
+  }else if(state.version!==schemaVersion || ![fieldsVersion,rosterVersion,fruitVersion,assetVersion].includes(state.assetVersion))return false;
   if(command.ratingVersion!==undefined && (!command.rated || !hasRatings(state) || ![1,currentRatings].includes(command.ratingVersion)))return false;
   if(command.rated && hasRatings(state) && command.ratingVersion!==(state.ratingVersion??currentRatings))return false;
+  if(command.puttRange!==undefined && (state.assetVersion!==assetVersion || command.club!=='putter' || !puttSetting(command.puttRange)))return false;
   const player=state.players[seat];
   if(command.rated!==undefined && command.rated!==true)return false;
   if(command.sections!==undefined && (!Array.isArray(command.sections) || command.special!==undefined || command.club==='putter' ||

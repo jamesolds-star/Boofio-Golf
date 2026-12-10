@@ -1,5 +1,6 @@
-import {courseSelector,loadingTip,scoreTable,clearMenuSurfaces,titlePrompt,pauseHeader,nativeGuide,playLayoutEvent,mainMenuPanels} from './native_layout.mjs';
-import {online,hosted,createRoom,joinRoom,connectRoom,leaveRoom,sendRoom,showError} from './online.mjs';
+import {courseSelector,loadingTip,scoreTable,clearMenuSurfaces,titlePrompt,settingsPanel,pauseHeader,nativeGuide,playLayoutEvent,mainMenuPanels} from './native_layout.mjs';
+import {online,hosted,identify,signOut,closeRoom,createRoom,joinRoom,leaveRoom,sendRoom,showError} from './online.mjs';
+import {windPresets} from './round.mjs';
 import {standardRatings} from './standard_ratings.mjs';
 import {samplePads,rawPads,assigned,mode,setMode,independent,ownerIndex,commands,profile,assign,saveProfile,resetProfile,vibrate} from './pad_profiles.mjs';
 import {activateAudio,eventSound,menuMusic,selectionVoice,connectOpening,setVolume,stopCourseAudio} from './golf_audio.mjs';
@@ -16,7 +17,7 @@ if(production){
  promoStill.decode().then(()=>{stillReady=true;if(state==='title')video.hidden=true;}).catch(()=>{});
 }
 export const setup={players:['mario','luigi'],bags:['mario','luigi'],course:'course01',format:'stroke',holes:3,start:1,tee:0,pin:0,wind:0,specialShots:true,headerUnit:'yd'};
-const courseIds=hosted?['course01']:['course01','course02','course03','course04','course05','course08'];
+const courseIds=['course01','course02','course03','course04','course05','course08'];
 const names=['Bonny Greens','Ridgerock Lake','Balmy Dunes','Wildweather Woods','Bowser Highlands','All-Star Summit'];
 const cname=id=>names[courseIds.indexOf(id)]||id;
 const titleCase=s=>s[0].toUpperCase()+s.slice(1);
@@ -78,7 +79,7 @@ function go(next,index=0){
  const holdEnding=next==='title'&&!stillReady&&video.getAttribute('src')==='/shell/promo.mp4';
  video.hidden=!movie&&!holdEnding;
  if(movie){if(video.getAttribute('src')!==movie)video.src=movie;video.loop=next!=='opening';video.play().catch(()=>{});}else video.pause();
- page.replaceChildren();views[next]();if(next==='pause'||next==='pauseRules'||origin==='pause'&&['scorecard','controls','settings'].includes(next))pauseHeader(page,({pause:'give',pauseRules:'rule',scorecard:'score',controls:'tut',settings:'tut'})[next]);select(index);if(changed)void openTransition(next);
+ page.replaceChildren();views[next]();if(next==='settings')settingsPanel(page);else if(next==='pause'||next==='pauseRules'||origin==='pause'&&['scorecard','controls','settings'].includes(next))pauseHeader(page,({pause:'give',pauseRules:'rule',scorecard:'score',controls:'tut',settings:'tut'})[next]);select(index);if(changed)void openTransition(next);
 }
 function el(tag,text,cls){const e=document.createElement(tag);if(cls)e.className=cls;e.textContent=text;return e;}
 function header(title,context='Local golf'){page.append(el('small',context,'context'),el('h1',title));}
@@ -92,9 +93,9 @@ function buttons(){return [...page.querySelectorAll('button:not([disabled]):not(
 function select(i){const list=buttons();if(!list.length)return;focus=(i+list.length)%list.length;list[focus].focus({preventScroll:true});list[focus].scrollIntoView({block:'nearest'});}
 function back(){eventSound('cancel');switch(state){
  case 'loading':case 'result':break;case 'opening':go('title');break;case 'title':break;case 'main':go('title');break;
- case 'characters':go('assignment');break;
+ case 'characters':go(setup.players.length===1?'setup':'assignment');break;
  case 'equipment':if(slot){slot=0;go('equipment');}else{beginCharacters();}break;
- case 'online':go('setup');break;case 'lobby':leaveRoom();go('online');break;case 'courses':slot=1;go('equipment');break;
+ case 'closeRoom':go('online');break;case 'online':go('setup');break;case 'lobby':leaveRoom();go('online');break;case 'courses':slot=setup.players.length-1;go('equipment');break;
  case 'rules':go('courses');break;case 'assignment':go('setup');break;
  case 'pause':api.resume();go('play');break;case 'padCentre':binding=null;go(centreOrigin);break;case 'settings':case 'scorecard':case 'controls':go(origin);break;
  case 'pauseRules':case 'confirm':go('pause');break;case 'intro':api.skip();break;
@@ -114,7 +115,8 @@ views.opening=()=>{
 };
 views.title=()=>{
  page.append(el('h1','Mario Golf: Super Rush','srOnly'));
- const start=button('Press L & R to start',()=>{menuMusic(true);go('main');});
+ const start=button('Press A to start',()=>{menuMusic(true);go('main');});
+ start.setAttribute('aria-label','Press A to start');start.firstChild.textContent='Press Ⓐ to start';
  titlePrompt(start);
 };
 views.main=()=>{
@@ -124,19 +126,29 @@ views.main=()=>{
  mainMenuPanels(page,[play,options]);
 };
 views.progress=()=>{header('Course records');const records=JSON.parse(localStorage.getItem('boofio.progress.v1')||'{}');const entries=Object.entries(records);if(!entries.length)note('Complete a hole to record your first score.');else for(const [key,v] of entries){const [c,h]=key.split('/');note(cname(c)+' · Hole '+h+' · '+v+' strokes');}footer();};
-views.setup=()=>{header('Play Golf');button('Local Golf',()=>go('assignment'),'Two players · shared screen');button('Online Golf',()=>go('online'),'Private room · two screens');footer();};
+function localGame(solo){
+ leaveRoom();launchedEpoch=null;networkLabel.hidden=true;
+ const first=setup.players[0]??'mario';
+ setup.players=solo?[first]:[first,setup.players[1]??'luigi'];
+ setup.bags=[...setup.players];setup.format='stroke';setup.start=1;setup.holes=solo?18:3;
+ setup.specialShots=true;
+ if(solo)beginCharacters();else go('assignment');
+}
+views.setup=()=>{header('Play Golf');
+ button('Single Player',()=>localGame(true),'Stroke play');
+ button('Local Golf',()=>localGame(false),'Two players · shared screen');
+ button('Online Golf',()=>go('online'),'Private room · two screens');footer();
+};
 let launchedEpoch=null;
 views.online=()=>{header('Online Golf','Bonny Greens · Stroke play');
  if(!hosted){note('Private rooms are available on the online release.');button('Open online game',()=>location.assign('https://boofio-golf.jamesolds-279.workers.dev/'));footer();return;}
- button('Create Room',()=>createRoom().then(()=>go('lobby')).catch(showError));
- const field=el('input','');field.type='url';field.placeholder='Room invitation';field.setAttribute('aria-label','Room invitation');page.append(field);
- button('Join Room',()=>joinRoom(field.value.trim()).then(()=>go('lobby')).catch(showError));
- note(online.message);footer();};
+ note('Private rooms are being prepared. Single Player is available.');
+ button('Single Player',()=>localGame(true));footer();};
+views.closeRoom=()=>{header('Close private room?');note('Both players will leave this round.');button('Keep room',()=>go('online'));button('Close room',()=>closeRoom().then(()=>go('online')).catch(showError));};
 views.lobby=()=>{const m=online.state;header('Private room','Bonny Greens · Hole 1 · Specials off');
- if(online.invite||sessionStorage.getItem('golf.invite')){const invite=online.invite||sessionStorage.getItem('golf.invite');button('Copy invitation',()=>navigator.clipboard.writeText(invite).catch(()=>{const f=el('input','');f.value=invite;page.append(f);f.select();}));}
  note(online.message);if(m){note('Player '+(m.seat+1)+' · '+(m.ready[m.seat]?'Ready':'Choose a golfer'));
  for(const id of ['mario','luigi']){const b=button('Ready as '+roster[id],()=>sendRoom('ready',{golfer:id}),'Standard Club Set',portrait(id));b.disabled=m.ready[m.seat]||m.ready[1-m.seat]&&m.golfers[1-m.seat]===id;}
- }footer();};
+ }button('Sign out',()=>signOut().catch(showError));footer();};
 const networkLabel=el('output','','networkStatus');networkLabel.hidden=true;document.body.append(networkLabel);
 online.addEventListener('change',()=>{
  const m=online.state;
@@ -148,10 +160,11 @@ online.addEventListener('change',()=>{
 views.assignment=()=>{header('Controllers');note('Player 1 and Player 2');const info=el('p','','detail');info.id='assignmentInfo';page.append(info);button('Choose golfers',beginCharacters);button('Controller centre',()=>openCentre('assignment'));footer();};
 export const roster={mario:'Mario',luigi:'Luigi',wario:'Wario',waluigi:'Waluigi',peach:'Peach',daisy:'Daisy',yoshi:'Yoshi',koopa:'Bowser',koopa_jr:'Bowser Jr.',teresa:'Boo',donkey:'Donkey Kong',rosetta:'Rosalina',pauline:'Pauline',kinopio:'Toad',kinopico:'Toadette',nokonoko:'Koopa Troopa',heyho:'Shy Guy',hakkun:'Ninji',hanachan:'Wiggler',soba:'King Bob-omb',udon:"Chargin' Chuck"};
 const portrait=id=>'/shell/'+id+'.png';
-const ids=hosted?['mario','luigi']:Object.keys(roster);
+const ids=Object.keys(roster);
 let cursors=[0,1],locked=[false,false];
-function beginCharacters(){cursors=setup.players.map(id=>Math.max(0,ids.indexOf(id)));locked=[false,false];slot=0;go('characters',cursors[0]);}
+function beginCharacters(){cursors=setup.players.map(id=>Math.max(0,ids.indexOf(id)));locked=setup.players.map(()=>false);slot=0;go('characters',cursors[0]);}
 function updateSelection(){
+ root.dataset.participants=String(cursors.length);
  root.dataset.preview=cursors.map(n=>ids[n]).join(',');
  const grid=page.querySelector('.rosterGrid');
  for(const [i,btn] of [...grid.children].entries())btn.dataset.players=cursors.map((v,k)=>v===i?'P'+(k+1):'').filter(Boolean).join(' ');
@@ -183,7 +196,7 @@ views.characters=()=>{
  for(const [i,id] of ids.entries()){
   const b=button(roster[id],()=>confirmGolfer(slot,i),'',portrait(id));b.setAttribute('aria-label',roster[id]);grid.append(b);
  }
- for(const i of [0,1]){
+ for(const i of setup.players.keys()){
   const panel=el('section','','selectionPane');panel.dataset.player=i+1;
   panel.append(el('small',''),el('h2',''),el('div','','attributes'));page.append(panel);
  }
@@ -193,7 +206,7 @@ views.equipment=()=>{
  const id=setup.players[slot];header('Club Set','Player '+(slot+1)+' · '+roster[id]);
  button('Standard Club Set',()=>{
   setup.bags[slot]=id;
-  if(!slot){slot=1;go('equipment');}else go('courses');
+  if(slot+1<setup.players.length){slot++;go('equipment');}else go('courses');
  },roster[id],portrait(id));footer();
 };
 views.courses=()=>{
@@ -221,16 +234,19 @@ function ruleMap(){
   }
  }).catch(console.warn);
 }
-views.rules=()=>{header('Rule Details',cname(setup.course));ruleMap();button('Tee off',()=>launch());cycle('Format',['stroke','match'],'format',v=>v==='stroke'?'Stroke play':'Match play');cycle('Round length',[1,3,6,9,18],'holes',v=>{const n=Math.min(v,19-setup.start);return n+(n===1?' hole':' holes');});cycle('Starting hole',Array.from({length:18},(_,i)=>i+1),'start');cycle('Tees',setup.course==='course01'?[0,1,2,3,4]:[0,1,2,3],'tee',v=>v+1);cycle('Pin position',[0,1,2,3],'pin',v=>v+1);cycle('Wind',[0,'head4',2,-2,5],'wind',v=>v==='head4'?'4 mph headwind':v?v+' u/s':'Calm');cycle('Hole distance',['yd','m'],'headerUnit',v=>v==='m'?'Metres':'Yards');cycle('Special Shots',[true,false],'specialShots',v=>v?'On':'Off');footer();};
-views.loading=()=>{loadingTip(page);const art=new Image();art.src='/shell/loading.png';art.alt='';art.className='loadingArt';page.append(art);};
+views.rules=()=>{header('Rule Details',cname(setup.course));ruleMap();button('Tee off',()=>launch());if(setup.players.length===2)cycle('Format',['stroke','match'],'format',v=>v==='stroke'?'Stroke play':'Match play');cycle('Round length',[1,3,6,9,18],'holes',v=>{const n=Math.min(v,19-setup.start);return n+(n===1?' hole':' holes');});cycle('Starting hole',Array.from({length:18},(_,i)=>i+1),'start');cycle('Tees',setup.course==='course01'?[0,1,2,3,4]:[0,1,2,3],'tee',v=>setup.course==='course01'&&v===1?'Standard':v+1);cycle('Pin position',[0,1,2,3],'pin',v=>v+1);cycle('Wind',[0,'head4',2,-2,5,'breeze2'],'wind',v=>windPresets[v]?.label??(v?v+' u/s':'Calm'));cycle('Hole distance',['yd','m'],'headerUnit',v=>v==='m'?'Metres':'Yards');cycle('Special Shots',[true,false],'specialShots',v=>v?'On':'Off');footer();};
+views.loading=()=>{loadingTip(page);const art=new Image();art.src='/shell/loading.png';art.alt='';art.className='loadingArt';page.append(art,el('output','Preparing course','loadingStatus'));};
 views.intro=()=>{
  header('Hole '+roundData.hole,cname(setup.course));
  note('Par '+roundData.par+'   ·   '+roundData.distance);
  const callout=el('div','','holeCallout'),portrait=new Image();portrait.src='/shell/announcer.png';portrait.alt='';
- callout.append(portrait,el('span',(roundData.wind==='head4'?'Wind 4 mph':roundData.wind?'Wind '+roundData.wind+' u/s':'Calm')+'   ·   Elevation '+(roundData.elevation>0?'+':'')+roundData.elevation+' u'));page.append(callout);
+ callout.append(portrait,el('span',(windPresets[roundData.wind]?'Wind '+windPresets[roundData.wind].mph+' mph':roundData.wind?'Wind '+roundData.wind+' u/s':'Calm')+'   ·   Elevation '+(roundData.elevation>0?'+':'')+roundData.elevation+' u'));page.append(callout);
  button('Skip flyover',()=>api.skip());
+ // Reconnect to the same already-viewed round at its current lie.
+ if(online.id&&sessionStorage.getItem('golf.viewed')===online.id+'/'+online.state?.epoch)
+  requestAnimationFrame(()=>{if(state==='intro')api.skip();});
 };
-views.pause=()=>{header('Paused',cname(setup.course));button('Resume',back);for(const [name,id] of [['Scorecard','scorecard'],['Controls','controls'],['Audio & display','settings']])button(name,()=>{origin='pause';go(id);});for(const name of (online.id?['Return to main menu']:['Restart round','Return to main menu']))button(name,()=>{confirmAction=name;go('confirm');});button('Rules of Play',()=>go('pauseRules'));if(!online.id)for(const name of ['Change golfers','Change course'])button(name,()=>{confirmAction=name;go('confirm');});};
+views.pause=()=>{header('Paused',cname(setup.course));button('Resume',back);for(const [name,id] of [['Scorecard','scorecard'],['Controls','controls'],['Audio & display','settings']])button(name,()=>{origin='pause';go(id);});for(const name of (online.id?['Return to main menu']:['Restart round','Return to main menu']))button(name,()=>{confirmAction=name;go('confirm');});button('Rules of Play',()=>go('pauseRules'));if(!online.id)for(const name of ['Change golfers','Change course'])button(name,()=>{confirmAction=name;go('confirm');});footer();};
 views.pauseRules=()=>{header('Rules of Play','');note('Get the ball into the hole using as few strokes as\npossible. The standard, traditional style of golf.');footer();};
 views.confirm=()=>{header(confirmAction+'?');note('Current round progress will be lost.');button('Keep playing',()=>go('pause'));button('Confirm',()=>{if(confirmAction==='Restart round')launch();else if(confirmAction==='Change golfers'||confirmAction==='Change course'){api.leave();stopCourseAudio();if(confirmAction==='Change golfers')beginCharacters();else go('courses');}else leave();});};
 function leave(){if(online.id){leaveRoom();launchedEpoch=null;networkLabel.hidden=true;}api.leave();stopCourseAudio();menuMusic(true);go('main');}
@@ -247,7 +263,7 @@ function scores(){
   };
   add('HOLE',holes.map(i=>i+1),start?'IN':'OUT','holeRow');
   const pars=holes.map(i=>info.pars[i]);add('PAR',pars,pars.reduce((a,b)=>a+b,0),'parRow');
-  for(const i of [0,1]){
+  for(const i of setup.players.keys()){
    const shots=holes.map(h=>info.rows.get(h)?.[i]),putts=holes.map(h=>info.rows.has(h)?info.putts.get(h)?.[i]??0:null);
    const sum=vals=>vals.reduce((a,v)=>a+(v??0),0);
    const score=add(roster[setup.players[i]],shots,sum(shots),'playerRow');
@@ -277,7 +293,7 @@ views.settings=()=>{header('Settings');button('Controller centre',()=>openCentre
 },localStorage.getItem('golf.terrain.filter')==='maximum'?'Device maximum':'Up to 4×');button('Toggle fullscreen',()=>{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen().catch(()=>{});});footer();};
 views.result=()=>{header(roundData.final?'Round complete':'Hole '+roundData.hole+' complete',cname(setup.course));scores();if(!roundData.final)button('Next hole',()=>launch(true));else if(online.id)button('Rematch',()=>{sendRoom('rematch');note('Waiting for the other player.');});else button('Rematch',()=>launch());button('Main menu',leave);};
 views.error=()=>{header('Hole unavailable');note(roundData.message);button('Choose course',()=>{api.leave();go('courses');});};
-export const shell={get state(){return state;},attach(a){api=a;ready();},intro(data){roundData=data;go('intro');},play(){go('play');},pause(player){owner=player;go('pause');},result(data){roundData=data;owner=0;go('result');},error(message){roundData={message};go('error');}};
+export const shell={loadingProgress(message){if(state==='loading'){const status=page.querySelector('.loadingStatus');if(status)status.textContent=message;}},get state(){return state;},attach(a){api=a;ready();},intro(data){roundData=data;go('intro');},play(){if(online.id&&online.state?.round)sessionStorage.setItem('golf.viewed',online.id+'/'+online.state.epoch);go('play');},pause(player){owner=player;go('pause');},result(data){roundData=data;owner=0;go('result');},error(message){roundData={message};go('error');}};
 let centreOrigin='settings',device=0,binding=null,awaitRelease=false;
 function openCentre(from){centreOrigin=from;device=rawPads()[0]?.index??0;go('padCentre');}
 function configButton(text,fn,value=''){const i=buttons().length;return button(text,()=>{fn();go('padCentre',i);},value);}
@@ -349,11 +365,11 @@ function input(t){
   const previous=last.get(p.index),down=p.buttons.map(b=>b.pressed);last.set(p.index,down);
   if(!previous||root.hidden||state!==frameState)continue;
   const picking=state==='characters',who=independent()?assigned.findIndex(a=>a?.index===p.index):slot;
-  if(picking?(who<0||(!independent()&&p.index!==ownerIndex(0,pads))):p.index!==wanted)continue;
+  if(picking?(who<0||who>=setup.players.length||(!independent()&&p.index!==ownerIndex(0,pads))):p.index!==wanted)continue;
   const edge=i=>down[i]&&!previous[i];
   if(state==='title'){
-   if(!down[4] && !down[5])titleReleased=true;
-   if(titleReleased && down[4] && down[5] && (edge(4)||edge(5)))buttons()[0]?.click();
+   if(!down[0])titleReleased=true;
+   if(titleReleased && edge(0))buttons()[0]?.click();
    continue;
   }
   if(edge(1)||edge(9)){if(picking && locked[who]){locked[who]=false;slot=who;updateSelection();}else back();continue;}
@@ -376,7 +392,6 @@ if(production){
  addEventListener('blur',safePause);document.addEventListener('visibilitychange',()=>{if(document.hidden)safePause();});
  addEventListener('gamepaddisconnected',e=>{if(assigned.some(a=>a?.index===e.gamepad.index))safePause();});
  go('opening');requestAnimationFrame(input);
- if(hosted){const fragment=location.hash.slice(1),id=sessionStorage.getItem('golf.room');if(fragment.startsWith('host=')){history.replaceState(null,'','/');fetch('/api/access',{method:'POST',body:JSON.stringify({code:new URLSearchParams(fragment).get('host')})}).catch(showError);}else if(fragment.startsWith('room=')){history.replaceState(null,'','/');go('lobby');joinRoom(fragment).catch(showError);}else if(id){go('lobby');connectRoom(id).catch(showError);}}
  addEventListener('keydown',e=>{if(root.hidden||e.target instanceof HTMLInputElement)return;if(['ArrowUp','ArrowLeft','ArrowDown','ArrowRight','Escape','Enter',' '].includes(e.key)){e.preventDefault();e.stopImmediatePropagation();if(e.repeat)return;if(e.key==='Escape')back();else if(e.key==='Enter'||e.key===' '){if(state==='characters'&&buttons()[focus]?.className!=='back')confirmGolfer(slot);else buttons()[focus]?.click();}else if(state==='characters'){
  const delta={ArrowUp:-3,ArrowDown:3,ArrowLeft:-1,ArrowRight:1}[e.key];cursors[slot]=(cursors[slot]+delta+ids.length)%ids.length;select(cursors[slot]);updateSelection();
  }else select(focus+(['ArrowLeft','ArrowUp'].includes(e.key)?-1:1));}},true);

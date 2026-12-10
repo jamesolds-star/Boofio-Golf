@@ -63,7 +63,7 @@ export function prepareDriverLabels(yards){
 export function drawShotGauge(inputs){
   lastInputs=inputs;
   if(!cssWidth || !cssHeight)return;
-  const {shortFeet=false,shift=0,sections,landed,power,locked,phase,shape,risk,sweep,putt,range,driverYards,distance}=inputs;
+  const {puttFeet=null,shift=0,sections,landed,power,locked,phase,shape,risk,sweep,putt,range,driverYards,distance}=inputs;
   const fillLevel=phase==='ready'?0:phase==='meter'?power:locked;
   const settled=['shape','swing','moving','result'].includes(phase);
   const riskyLie=risk>.3;
@@ -73,7 +73,7 @@ export function drawShotGauge(inputs){
   const pixels=Math.max(1,Math.round(cssHeight*devicePixelRatio));
   const level=Math.round(Math.max(0,Math.min(1,fillLevel))*height);
   const frames=shapeFrames(sections,phase);
-  const state=[phase,frames.join(),shift,sections?.flat().join(),width,pixels,level,Math.round(sweep*100),settled,landed,bend,risk,putt,range,shortFeet,driverYards,pin].join('|');
+  const state=[phase,frames.join(),shift,sections?.flat().join(),width,pixels,level,Math.round(sweep*100),settled,landed,bend,risk,putt,range,puttFeet,driverYards,pin].join('|');
   if(state===previous)return;
   previous=state;
   if(canvas.width!==width || canvas.height!==pixels){canvas.width=width;canvas.height=pixels;}
@@ -172,7 +172,7 @@ export function drawShotGauge(inputs){
     function label(value,tx,ty){
       ctx.drawImage(labelTile(value),tx,ty-16,78,22);
     }
-    const amount=shortFeet?30:driverYards??range,unit=shortFeet?'ft':driverYards==null?'u':'yd';
+    const amount=puttFeet??driverYards??range,unit=puttFeet?'ft':driverYards==null?'u':'yd';
     label(Math.round(amount)+' '+unit,x(1)+19,top+7);
     label(Math.floor(amount/2)+' '+unit,x(.5)+19,top+height/2+5);
   }
@@ -180,7 +180,7 @@ export function drawShotGauge(inputs){
   // Retain both native endpoint paintings and reveal complementary pixel rows.
   // The pin, score labels and all alpha-covered edges are painted exactly once.
   if(!settled && !bend && (phase==='ready' || phase==='meter')){
-    const key=[staticKey,pin,shortFeet,driverYards,range].join('/');
+    const key=[staticKey,pin,puttFeet,driverYards,range].join('/');
     if(!compositing || key!==meterKey){
       paint(mainContext,0);
       if(key!==meterKey){

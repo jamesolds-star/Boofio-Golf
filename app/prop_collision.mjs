@@ -44,7 +44,7 @@ export function propCollision(rows,buffer,groups,order='XYZ',radians=false){
       rotation.position.fromArray(inst.position);rotation.scale.fromArray(inst.scale);
       rotation.rotation.set(...inst.rotation_degrees.map(v=>radians?v:v*Math.PI/180),order);rotation.updateMatrix();
       const matrix=rotation.matrix.clone(),bounds=box.clone().applyMatrix4(matrix);
-      const inv=matrix.clone().invert(),entry={vertices,limits,facesIn,bounds,matrix,inv,key:group.key,
+      const inv=matrix.clone().invert(),entry={vertices,limits,facesIn,bounds,matrix,inv,key:group.key,instance:inst.name,
         stretch:1/Math.max(.00001,Math.min(...inst.scale.map(Math.abs)))};
       if(/\/bridge[^/]*\//.test(group.key)){
         for(let i=0;i<vertices.length;i+=9){
@@ -82,14 +82,16 @@ export function propCollision(rows,buffer,groups,order='XYZ',radians=false){
             triangle.a.fromArray(v,i);triangle.b.fromArray(v,i+3);triangle.c.fromArray(v,i+6);
             for(const vertex of [triangle.a,triangle.b,triangle.c])vertex.applyMatrix4(entry.matrix);
             let t=0;
-            for(let j=0;j<12 && t<=(best?.t??1);j++){
+            for(let j=0;j<24 && t<=(best?.t??1);j++){
               p.copy(a).addScaledVector(move,t);triangle.closestPointToPoint(p,q);
               normal.subVectors(p,q);const d=normal.length();
-              if(d<1e-8)break;
-              normal.divideScalar(d);const closing=-move.dot(normal);
+              if(d<1e-8){
+                triangle.getNormal(normal);
+                if(normal.dot(move)>0)normal.negate();
+              }else normal.divideScalar(d);const closing=-move.dot(normal);
               if(closing<=1e-8)break;
               if(d<=radius+1e-6){
-                best={t,point:q.clone().addScaledVector(normal,radius+.0001),normal:normal.clone(),key:entry.key};break;
+                best={t,point:q.clone().addScaledVector(normal,radius+.0001),normal:normal.clone(),key:entry.key,instance:entry.instance,triangle:id};break;
               }
               t+=(d-radius)/closing;
             }

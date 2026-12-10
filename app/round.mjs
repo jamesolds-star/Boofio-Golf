@@ -1,3 +1,16 @@
+// The two-human Bonny pin-one recording gives the breeze bearing in course
+// coordinates, measured from +Z towards +X. The 4 mph preset is tee-relative.
+export const windPresets={
+  head4:{mph:4,label:'4 mph headwind'},
+  breeze2:{mph:2,label:'2 mph breeze',bearing:198}
+};
+
+export function windText(value){
+  const preset=windPresets[value];
+  if(preset)return 'Wind: '+preset.mph+' mph';
+  return Number(value)?Math.abs(Number(value))+' u/s':'Calm';
+}
+
 export function matchStanding(scores, hole, lastHole=17) {
   let lead=0;
   for(const [a,b] of scores.values())lead+=Math.sign(b-a);

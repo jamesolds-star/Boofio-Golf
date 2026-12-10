@@ -1,3 +1,4 @@
+import {puttLaunchScale} from './putting.mjs';
 // ADAT coverage variants share the physical lie. Keep raw IDs for rendering.
 // Only the volcano ADAT extends past layer 36. Its last eight named
 // variants keep the parent lie while the renderer samples their own pixels.
@@ -18,11 +19,15 @@ const cupRadius=.054,ballRadius=.022;
 export function ballMotion(base){
   function launch(ball,club,power,aim,options={}){
     const b=base.launch(ball,club,power,aim,options);
+    if(club==='putter' && options.puttRange){
+      const scale=puttLaunchScale(options.puttRange);
+      b.vx*=scale;b.vz*=scale;
+    }
     if(club==='driver' && options.driverScale && options.driverScale!==1){
       const scale=Math.sqrt(options.driverScale);
       b.vx*=scale;b.vy*=scale;b.vz*=scale;
     }
-    b.propHits=0;
+    b.propHits=0;delete b.treeContact;delete b.recovery;
     b.sections=options.sections??null;
     b.specialEffect=options.specialEffect??null;
     b.statusEffect=ball.nextEffect??null;delete b.nextEffect;
@@ -82,20 +87,44 @@ export function ballMotion(base){
     if(b.specialEffect==='skipper' && b.bounces>priorBounces && b.bounces<3 && b.mode!=='penalty'){
       b.mode='air';b.vy=Math.max(1.4,Math.abs(vy)*.55);
     }
-    if(b.time>60)return; // Preserve the terminal timeout even when touching a prop.
+    if(b.time>60){b.recovery={reason:'simulation-timeout',time:b.time};return;} // Preserve the terminal timeout even when touching a prop.
     const hit=solids?.({x,y,z},b,ballRadius);
     if(hit){
-      const n=hit.normal,dot=vx*n.x+vy*n.y+vz*n.z;
+      const n=hit.normal,tree=hit.key?.includes('/tree/');
+      // Gravity can start a downward sweep from zero velocity. Use the
+      // actual incident motion for that contact, even at the shot apex.
+      let ix=vx,iy=vy,iz=vz;
+      if(tree && !rolling && b.bounces===priorBounces){ix=b.vx;iy=b.vy;iz=b.vz;}
+      const dot=ix*n.x+iy*n.y+iz*n.z;
       if(dot<0){
         b.x=hit.point.x;b.y=hit.point.y;b.z=hit.point.z;
-        b.vx=.64*vx-.94*dot*n.x;b.vz=.64*vz-.94*dot*n.z;
-        b.vy=rolling?0:.64*vy-.94*dot*n.y;
+        b.vx=.64*ix-.94*dot*n.x;b.vz=.64*iz-.94*dot*n.z;
+        b.vy=rolling?0:.64*iy-.94*dot*n.y;
         b.mode=rolling?'roll':'air';b.propHits++;b.penalty=false;
         b.rollout=priorRollout+(rolling?Math.hypot(b.x-x,b.z-z):0);
         if(b.bounces!==priorBounces){
           b.bounces=priorBounces;b.bounceTravel=priorBounceTravel;b.carry=priorCarry;
           if(priorCarry===null)b.firstContactX=b.firstContactZ=null;
           b.rollStartX=b.rollStartZ=null;
+        }
+        if(tree && !rolling){
+          const floor=ground(b.x,b.z);
+          if((!Number.isFinite(floor)||b.y>floor+2*ballRadius) && Math.hypot(b.vx,b.vy,b.vz)<.3){
+            const last=b.treeContact;
+            // A normal graze leaves this small contact neighbourhood. Multiple
+            // overlapping branches can alternate IDs while the ball is trapped.
+            if(!last || b.time-last.seen>.10 || Math.hypot(b.x-last.x,b.y-last.y,b.z-last.z)>4*ballRadius){
+              b.treeContact={x:b.x,y:b.y,z:b.z,start:b.time,seen:b.time,count:1};
+            }else{
+              last.count++;last.seen=b.time;
+              if(last.count>=3 && b.time-last.start>=1){
+                b.recovery={reason:'unplayable-tree',collider:hit.key,instance:hit.instance,triangle:hit.triangle,
+                  normal:[n.x,n.y,n.z],position:[b.x,b.y,b.z],velocity:[b.vx,b.vy,b.vz],
+                  support:Number.isFinite(floor)?floor:null,time:b.time,contacts:last.count};
+                b.mode='penalty';b.penalty=true;b.vx=b.vy=b.vz=0;
+              }
+            }
+          }else delete b.treeContact;
         }
         return;
       }

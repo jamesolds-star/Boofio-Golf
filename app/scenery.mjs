@@ -1,4 +1,35 @@
 import * as T from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+
+// Course-scoped decoded image sources. GLTFLoader still applies the sampler,
+// UV channel, colour space and transforms to each material's own texture.
+export function buildingLoader(){
+  const images=new Map();
+  return new GLTFLoader().register(parser=>({
+    name:'SharedBuildingImages',
+    loadTexture(index){
+      const imageIndex=parser.json.textures[index].source;
+      const image=parser.json.images?.[imageIndex];
+      if(image?.bufferView===undefined || !crypto.subtle)return null;
+      return share();
+      async function share(){
+        if(!parser.sourceCache[imageIndex]){
+          const bytes=await parser.getDependency('bufferView',image.bufferView);
+          const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+          const key=image.mimeType+':'+hash.join('.')+':'+JSON.stringify(image.extras??{});
+          if(!images.has(key)){
+            const decoded=parser.loadImageSource(imageIndex,parser.textureLoader);
+            images.set(key,decoded);
+            decoded.catch(()=>images.delete(key));
+          }
+          parser.sourceCache[imageIndex]=images.get(key);
+        }
+        return parser.loadTexture(index);
+      }
+    }
+  }));
+}
+
 
 // FBVS names bind to native mesh palette bones. Hidden collision meshes retain
 // their separate CBCOL owner. Keep step-animated variants available for batching.

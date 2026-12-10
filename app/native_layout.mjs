@@ -11,11 +11,12 @@ export function clearMenuSurfaces(){menuSurfaces.clear();document.querySelector(
 function drawMenuSurfaces(){for(const [node,draw] of menuSurfaces)if(node.isConnected)draw();}
 window.addEventListener('resize',drawMenuSurfaces);
 function repaint(){
- revision++;opticalRuns.clear();
+ revision++;
  if(!redraw)redraw=requestAnimationFrame(()=>{redraw=0;if(lastHeader)drawNativeHeader(lastHeader);if(lastClubs)drawNativeClubs(lastClubs);if(lastFinder)renderFinder(lastFinder);drawMenuSurfaces();});
 }
 let lastClubs,lastFinder;
-for(const name of ['Logona','logona_h','gigag','newrodin_eb'])document.fonts.load('32px '+name).then(repaint);
+function fontsChanged(){textMetrics.clear();opticalRuns.clear();repaint();}
+for(const name of ['Logona','logona_h','gigag','newrodin_eb'])document.fonts.load('32px '+name).then(fontsChanged);
 function bitmap(src){
  if(!src)return;
  if(!images.has(src)){
@@ -52,13 +53,12 @@ function materialInk(c){return [displayByte[c[0]],displayByte[c[1]],displayByte[
 function rgba(v){return 'rgba('+v.slice(0,3).join(',')+','+v[3]/255+')';}
 function colour(a,b){return a.map((v,i)=>Math.round(v*b[i]/255));}
 function fill(ctx,vertices,x,y,w,h){
- const a=vertices[0],b=vertices.length===2?a:vertices[1],c=vertices.at(-1);
- if(a.some((v,i)=>v!==c[i]) || a.some((v,i)=>v!==b[i])){
-  const vertical=a.some((v,i)=>v!==c[i]);
-  const gr=ctx.createLinearGradient(x,y,x+(vertical?0:w),y+(vertical?h:0));
-  gr.addColorStop(0,rgba(a));gr.addColorStop(1,rgba(vertical?c:b));return gr;
- }
- return rgba(a);
+ const [tl,tr,bl,br]=vertices.length===2?[vertices[0],vertices[0],vertices[1],vertices[1]]:vertices;
+ const same=(a,b)=>a.every((v,i)=>v===b[i]);
+ const vertical=same(tl,tr) && same(bl,br);
+ if(same(tl,tr) && same(tl,bl) && same(tl,br))return rgba(tl);
+ const gr=ctx.createLinearGradient(x,y,x+(vertical?0:w),y+(vertical?h:0));
+ gr.addColorStop(0,rgba(tl));gr.addColorStop(1,rgba(vertical?bl:tr));return gr;
 }
 // Panel ramps store a linear R8 coefficient shared by all three colour channels.
 function panelRamp(image,ink,black){
@@ -90,6 +90,21 @@ function tint(image,rgbaColor,mask=false){
  }
  return tints.get(key);
 }
+const clubMaskInk=[4,4,10,255];
+let warmedClubMasks;
+export function prepareClubMasks(sources){
+ if(warmedClubMasks)return warmedClubMasks;
+ warmedClubMasks=(async()=>{
+  for(const src of new Set(sources)){
+   bitmap(src);
+   const img=images.get(src);
+   // An unavailable icon has the same empty pane as the normal paint path.
+   try{await img.decode();}catch{continue;}
+   tint(img,clubMaskInk,true);
+  }
+ })();
+ return warmedClubMasks;
+}
 function paintPicture(ctx,p,scene,o,x,y,w,h){
  const m=scene.materials[p.material],ink=o.tint??materialInk(m.rgba);
  if(o.hit){
@@ -102,7 +117,7 @@ function paintPicture(ctx,p,scene,o,x,y,w,h){
  }
  if(o.plate){ctx.fillStyle=o.plate;ctx.fillRect(x,y,w,h);return;}
  if(o.video?.readyState>=2){ctx.drawImage(o.video,x,y,w,h);return;}
- const sampler=m.texture[0],src=o.src??scene.textures[sampler];
+ const sampler=o.samplers?.[0]??m.texture[0],src=scene.textures[o.samplers?.[0]]??o.src??scene.textures[sampler];
  if(src){
   if(sampler==='header_grd^r' && m.black.slice(0,3).every(c=>c===255)){
    ctx.fillStyle=rgba(ink);ctx.fillRect(x,y,w,h);
@@ -117,6 +132,24 @@ function paintPicture(ctx,p,scene,o,x,y,w,h){
    const pattern=ctx.createPattern(tile,'repeat');
    pattern.setTransform(new DOMMatrix().rotate(o.repeatDegrees));
    ctx.fillStyle=pattern;ctx.fillRect(0,0,w,h);return;
+  }
+  if(p.colors.some(c=>c.some(v=>v!==255))){
+   // Vertex colour is multiplied after UV sampling, in pane coordinates.
+   // Cache the shaded rectangle at its authored resolution.
+   const key=['corners',src,ink,o.black,p.colors,p.uv,o.uv,w,h,o.mask].join('|');
+   let shaded=tints.get(key);
+   if(!shaded){
+    shaded=document.createElement('canvas');shaded.width=Math.max(1,Math.ceil(w));shaded.height=Math.max(1,Math.ceil(h));
+    const g=shaded.getContext('2d'),W=shaded.width,H=shaded.height;
+    g.drawImage(tile,Math.min(u,U)*img.width,Math.min(v,V)*img.height,Math.abs(sw),Math.abs(sh),0,0,W,H);
+    const data=g.getImageData(0,0,W,H),[tl,tr,bl,br]=p.colors;
+    for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+     const tx=sw<0?1-(i+.5)/W:(i+.5)/W,ty=sh<0?1-(j+.5)/H:(j+.5)/H;
+     for(let k=0;k<4;k++)data.data[4*(j*W+i)+k]*=((1-ty)*((1-tx)*tl[k]+tx*tr[k])+ty*((1-tx)*bl[k]+tx*br[k]))/255;
+    }
+    g.putImageData(data,0,0);tints.set(key,shaded);
+   }
+   ctx.drawImage(shaded,0,0,w,h);return;
   }
   ctx.drawImage(tile,Math.min(u,U)*img.width,Math.min(v,V)*img.height,Math.abs(sw),Math.abs(sh),0,0,w,h);
  }else if(!sampler){
@@ -153,11 +186,23 @@ function paintWindow(ctx,p,scene,x,y,w,h){
  }
 }
 const opticalRuns=new Map();
+const textMetrics=new Map();
+document.fonts.addEventListener('loadingdone',fontsChanged);
+function measureLabel(ctx,text){
+ const key=[ctx.font,ctx.letterSpacing,ctx.textAlign,text].join('|');
+ let metrics=textMetrics.get(key);
+ if(!metrics){
+  metrics=ctx.measureText(text);
+  if(textMetrics.size>=512)textMetrics.delete(textMetrics.keys().next().value);
+  textMetrics.set(key,metrics);
+ }
+ return metrics;
+}
 function opticalText(ctx,text,inset){
- const key=[revision,ctx.font,ctx.letterSpacing,ctx.fillStyle,inset,text].join('|');
+ const key=[ctx.font,ctx.letterSpacing,ctx.fillStyle,inset,text].join('|');
  let run=opticalRuns.get(key);
  if(!run){
-  const metrics=ctx.measureText(text),width=metrics.width;
+  const metrics=measureLabel(ctx,text),width=metrics.width;
   const ascent=metrics.actualBoundingBoxAscent,descent=metrics.actualBoundingBoxDescent,margin=3;
   const node=document.createElement('canvas'),ss=3;
   node.width=Math.ceil((width+2*margin)*ss);node.height=Math.ceil((ascent+descent+2*margin)*ss);
@@ -168,6 +213,7 @@ function opticalText(ctx,text,inset){
   // than this demibold outline at sub-16-pixel sizes.
   pen.globalCompositeOperation='destination-out';pen.lineWidth=2*inset;pen.lineJoin='round';
   pen.strokeText(text,margin,margin+ascent);
+  if(opticalRuns.size>=128)opticalRuns.delete(opticalRuns.keys().next().value);
   run={node,width,ascent,ss,margin};opticalRuns.set(key,run);
  }
  const {node,width,ascent,ss,margin}=run;
@@ -179,9 +225,9 @@ function paintText(ctx,p,scene,o,x,y,w,h){
  const [sx,sy,tracking]=p.metrics,font=o.font??p.font.split('.')[0];
  const cellScale=o.cellScale??(font==='logona'?.72:.84);
  ctx.font=(sy*cellScale)+'px '+font;ctx.fontKerning='normal';ctx.letterSpacing=tracking+'px';
- const align=p.alignment&3;
+ const align=o.align??(p.alignment&3);
  ctx.textAlign=['center','left','right'][align];ctx.textBaseline='alphabetic';
- const lines=String(o.text).split('\n'),width=Math.max(...lines.map(line=>ctx.measureText(line).width)),hmt=ctx.measureText('Hg');
+ const lines=String(o.text).split('\n'),width=Math.max(...lines.map(line=>measureLabel(ctx,line).width)),hmt=measureLabel(ctx,'Hg');
  const tm=ctx.getTransform();
  const aspect=o.square?Math.hypot(tm.c,tm.d)/Math.hypot(tm.a,tm.b):1;
  const scale=(o.advanceScale??1)*Math.min(aspect*sx/sy,w/Math.max(1,width));
@@ -199,9 +245,14 @@ function paintText(ctx,p,scene,o,x,y,w,h){
 }
 export function paintScene(ctx,key,bindings={},motions=[],parts={}){
  const scene=scenes[key];if(!scene)return;
- const sampled=new Map(),materialColors=new Map();
+ const sampled=new Map(),materialColors=new Map(),patterns=new Map();
  for(const [name,frame=Infinity] of motions){
-  for(const [pane,tag,axis,kind,keys] of scene.animations[key+'_'+name]?.tracks??[]){
+  const animation=scene.animations[key+'_'+name];
+  for(const [pane,tag,axis,kind,keys,slot] of animation?.tracks??[]){
+   if(tag==='FLTP'){
+    const sampler=animation.textures[trackValue(keys,frame,0)];
+    const slots=patterns.get(pane)??[];slots[slot]=sampler;patterns.set(pane,slots);continue;
+   }
    const v=trackValue(keys,frame,kind),o=sampled.get(pane)??{};
    if(tag==='FLMC'){
     let ink=materialColors.get(pane);
@@ -217,6 +268,7 @@ export function paintScene(ctx,key,bindings={},motions=[],parts={}){
  function visit(p,par){
   const o={...sampled.get(p.name),...bindings[p.name]};
   if(!(o.visible??(p.flags&1)))return;
+  if(p.material!==undefined)o.samplers=patterns.get(scene.materials[p.material].name);
   if(o.tint==null && p.material!==undefined){
    const animated=materialColors.get(scene.materials[p.material].name);
    if(animated){o.tint=materialInk(animated.white);o.black=animated.black;}
@@ -240,7 +292,25 @@ export function paintScene(ctx,key,bindings={},motions=[],parts={}){
 const canvas=document.createElement('canvas');
 canvas.id='nativeHeader';canvas.setAttribute('aria-hidden','true');
 document.querySelector('#play').append(canvas);
-const headerContext=canvas.getContext('2d');
+// Prepare the native panes on detached canvases. Painting labels on a canvas
+// in the document can synchronize pending HTML style changes at turn handover.
+function hudLayer(output){
+ const layer=document.createElement('canvas');
+ const pen=layer.getContext('2d');
+ const display=output.getContext('2d');
+ return {
+  begin(width,height){
+   if(layer.width!==width||layer.height!==height){layer.width=width;layer.height=height;}
+   pen.setTransform(1,0,0,1,0,0);pen.clearRect(0,0,width,height);
+   return pen;
+  },
+  present(){
+   display.globalCompositeOperation='copy';
+   display.drawImage(layer,0,0);
+  }
+ };
+}
+const headerLayer=hudLayer(canvas);
 let headerKey='';
 const seats=[[0,74,224,255],[188,43,41,255]];
 export function drawNativeHeader(data){
@@ -252,7 +322,7 @@ export function drawNativeHeader(data){
  const scale=Math.min(width/1920,height/1080),offset=(height-scale*1080)/2;
  const strip=Math.ceil(offset+scale*168);
  if(canvas.width!==width || canvas.height!==strip){canvas.width=width;canvas.height=strip;canvas.style.height=strip/devicePixelRatio+'px';}
- const ctx=headerContext;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,width,strip);
+ const ctx=headerLayer.begin(width,strip);
  ctx.setTransform(scale,0,0,scale,width/2,height/2);
  // Latin optical cell fit measured on the settled English HUD. Preserve the
  // native alignment and advances of the containing panes at other resolutions.
@@ -267,13 +337,14 @@ export function drawNativeHeader(data){
   if(specials)parts['prt_gauge_'+(slot+1)+'p']=[{s_gauge:{8:p.energy*3.44},p_ball_edge:{round:true},p_bg_ball:{round:true},p_inball:{round:true}},[]];
  }
  paintScene(ctx,'glf_d_screen_4p',{},[['pos_1screen']],parts);
+ headerLayer.present();
  document.querySelector('#play').classList.add('layoutHeader');
 }
 export function titlePrompt(button){
  const layout=scenes.m_title,p=layout.panes.find(p=>p.name==='t_start'),t=p.transform;
  const [w,h]=layout.size;
- Object.assign(button.style,{position:'absolute',left:(.5+t[0]/w)*100+'%',top:(.5-t[1]/h)*100+'%',width:t[8]/w*100+'%',height:t[9]/h*100+'%',
-  transform:'translate(-50%,-50%)',fontFamily:p.font.split('.')[0],fontWeight:'400',fontSize:p.metrics[1]/h*100+'vh'});
+ Object.assign(button.style,{width:'min('+t[8]/w*100+'vw,'+t[8]/h*100+'vh)',
+  fontFamily:p.font.split('.')[0],fontWeight:'400',fontSize:'min('+p.metrics[1]/w*100+'vw,'+p.metrics[1]/h*100+'vh)'});
  const anim=layout.animations.m_title_press_a,track=anim.tracks.find(t=>t[0]==='t_start');
  const frames=Array.from({length:anim.frames+1},(_,i)=>({opacity:trackValue(track[4],i,track[3])/255}));
  button.animate(frames,{duration:anim.frames*1000/60,iterations:anim.loop?Infinity:1});
@@ -282,6 +353,7 @@ export function titlePrompt(button){
 const clubCanvas=document.createElement('canvas');
 clubCanvas.id='nativeClubs';clubCanvas.setAttribute('aria-hidden','true');
 document.querySelector('#play').append(clubCanvas);
+const clubLayer=hudLayer(clubCanvas);
 let clubKey='';
 export function drawNativeClubs(data){
  lastClubs=data;
@@ -291,7 +363,7 @@ export function drawNativeClubs(data){
  clubKey=key;
  const scale=Math.min(w/1920,h/1080),width=Math.ceil(w/2-660*scale);
  if(clubCanvas.width!==width||clubCanvas.height!==h){clubCanvas.width=width;clubCanvas.height=h;clubCanvas.style.width=width/devicePixelRatio+'px';}
- const ctx=clubCanvas.getContext('2d');ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,width,h);
+ const ctx=clubLayer.begin(width,h);
  ctx.setTransform(scale,0,0,scale,width-w/2,h/2);
 
  // Slot spacing and selected row sizes come from the part's rest poses. Align
@@ -300,7 +372,7 @@ export function drawNativeClubs(data){
  let y=220-gap*selected;
  for(let i=0;i<items.length;i++){
   const diff=i-selected,number=Math.abs(diff);
-  const b={t_name:{text:items[i]},p_clubicon:{visible:!!icon,src:icon,mask:true,tint:[4,4,10,255]},t_yard:{text:yard,tint:[4,4,10,255]},p_efficon:{visible:false}};
+  const b={t_name:{text:items[i]},p_clubicon:{visible:!!icon,src:icon,mask:true,tint:clubMaskInk},t_yard:{text:yard,tint:[4,4,10,255]},p_efficon:{visible:false}};
   // The part array is a recycled list. Native names cover eight rows per side.
   // Project additional rows with the same recovered small-slot geometry.
   const offset=diff===0?0:-Math.sign(diff)*(74+gap*(number-1));
@@ -308,6 +380,7 @@ export function drawNativeClubs(data){
   paintScene(ctx,'prt_clubslot',b,[[diff===0?'l_wait':'s_wait']]);
   ctx.restore();
  }
+ clubLayer.present();
 }
 
 function canvasFor(node,id){
@@ -378,10 +451,11 @@ export function mainMenuPanels(page,actions){
    last=i;nowFrame=now;focus=document.activeElement;const ctx=canvasFor(host,'nativeMainMenu');
    const play=base.panes.find(p=>p.name==='prt_panel_l_00');
    const options=base.panes.find(p=>p.name==='prt_button_r_01');
-   const gap=28,playHeight=play.transform[9],optionHeight=options.transform[9];
-   ctx.save();ctx.translate(0,-(optionHeight+gap)/2);
+   const height=part=>scenes[part].panes.find(p=>p.name==='p_panel').transform[9];
+   const gap=48,playHeight=height(play.part),optionHeight=height(options.part);
+   ctx.save();ctx.translate(0,17-(optionHeight+gap)/2);
    paintScene(ctx,play.part,...row('Play Golf',actions[0],{video:movie,src:src('match')},{src:src('match_illust')}));
-   ctx.restore();ctx.save();ctx.translate(0,(playHeight+gap)/2);
+   ctx.restore();ctx.save();ctx.translate(11,(playHeight+gap)/2);
    paintScene(ctx,options.part,...row('Options',actions[1]));ctx.restore();
 
   }
@@ -390,10 +464,39 @@ export function mainMenuPanels(page,actions){
  frame(start);
 }
 
+function optionRows(ctx,page,paused){
+ const actions=[...page.querySelectorAll('button.choice')];
+ const spacing=paused?62:110,scale=paused?.63:.9;
+ actions.forEach((button,index)=>{
+  ctx.save();ctx.translate(0,paused?-151+index*spacing:-305+index*spacing);
+  ctx.scale(scale,scale);
+  paintScene(ctx,'btn_option',{
+   p_band:{hit:button},n_arrow:{visible:false},
+   t_name:{text:button.querySelector('span').textContent,8:800,0:-590,cellScale:.92},
+   t_txt:{text:button.querySelector('small')?.textContent,0:420}
+  },[[button===document.activeElement?'focus':'unfocus']]);
+  ctx.restore();
+ });
+}
+function guideStrip(ctx){
+ paintScene(ctx,'m_option',{n_bg:{visible:false},n_heading_01:{visible:false},n_explain:{visible:false}},[['open']],{
+  prt_btnGuide:[{t_btn_guide:{0:900,align:0,text:'Ⓑ  Back        Ⓐ  Select',cellScale:.76}},[['normal']]]
+ });
+}
+export function settingsPanel(page){
+ const holder=document.createElement('div');holder.className='pauseHeader';page.before(holder);
+ const draw=()=>{
+  const ctx=canvasFor(holder,'nativePause');
+  paintScene(ctx,'m_option',{n_heading_01:{0:-960,1:438},t_heading_01:{text:'Settings'},
+   n_explain:{visible:false},p_bg_patt:{repeatDegrees:-10}},[['open']]);
+  optionRows(ctx,page,false);guideStrip(ctx);
+ };
+ menuSurfaces.set(holder,draw);draw();
+}
 // glf_sd_menu and its nested original parts. The four-icon state is visible
 // in the private traditional Rules of Play sequence at 96.1 seconds.
 export function pauseHeader(page,selected){
- const holder=document.createElement('div');holder.className='pauseHeader';holder.setAttribute('aria-hidden','true');page.parentElement.prepend(holder);
+ const holder=document.createElement('div');holder.className='pauseHeader';holder.setAttribute('aria-hidden','true');page.before(holder);
  const types=['score','rule','tut','give'],labels=['Scorecard','Rules','Controls','Quit'];
  const parts={};
  for(const [index,type] of types.entries()){
@@ -404,6 +507,12 @@ export function pauseHeader(page,selected){
  const draw=()=>{
   const ctx=canvasFor(holder,'nativePause');
   paintScene(ctx,'glf_sd_menu',{n_window:{visible:false},n_guide:{visible:false}},[['default'],['open']],{prt_top:[{},[['icon_4']],parts]});
+  if(page.parentElement.dataset.state==='pause'){
+   ctx.save();ctx.translate(0,47);
+   paintScene(ctx,'glf_sdw_rule',{p_bg_patt:{repeatDegrees:-10},t_header:{text:'Paused',cellScale:.68},
+    n_content:{1:-84},p_content_bg_b:{9:564},p_content_bg_w:{9:556}});
+   ctx.restore();optionRows(ctx,page,true);guideStrip(ctx);return;
+  }
   if(page.parentElement.dataset.state!=='pauseRules')return;
   // glf_sd_menu places the selected window on n_window_02.
   const panes=scenes.glf_sd_menu.panes;
@@ -567,3 +676,6 @@ export function drawTravel({putt,carry,run,fraction,runFraction,landed}){
   t_run:{...text,text:putt?'':run,0:split+7,tint:[76,137,255,255]}
  });
 }
+
+addEventListener('resize',drawMenuSurfaces);
+document.addEventListener('focusin',()=>{if(document.querySelector('#console:is([data-state=settings],[data-state=pause])'))drawMenuSurfaces();});

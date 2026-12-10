@@ -9,7 +9,7 @@ export function initialRound(golfers){
  return {version:schemaVersion,assetVersion,ratingVersion:currentRatings,course:'course01',hole:0,tee:0,pin:0,cup:{x:hole.cup[0],z:hole.cup[2]},active:0,sequence:0,seed:1010,phase:'ready',specialRules:false,players:golfers.map((golfer,seat)=>({seat,golfer,equipment:golfer,ball:{x,y:y+.022,z,holed:false},strokes:0})),penalties:[0,0]};
 }
 export function commandAllowed(round,c,seat){
- return c && Object.keys(c).every(k=>['version','assetVersion','course','hole','tee','pin','sequence','player','equipment','seed','club','aim','power','spin','shape','loft','rated','ratingVersion','sections'].includes(k)) && acceptsShot(round,c,seat,CLUBS);
+ return c && Object.keys(c).every(k=>['version','assetVersion','course','hole','tee','pin','sequence','player','equipment','seed','club','aim','power','spin','shape','loft','rated','ratingVersion','sections','puttRange'].includes(k)) && acceptsShot(round,c,seat,CLUBS);
 }
 export function validResult(r,c,obs){
  const start=r.players[c.player].ball;
