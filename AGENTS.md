@@ -2,44 +2,45 @@
 
 ## Checkout identity
 
-This GitHub repository is the **release export**, not the complete development project. The full project, original-game tools, extracted assets and research are on the owner's Mac at `/Users/olds/Developer/Boofio-Golf`. These checkouts have separate Git histories. Do not replace the full project with this export or assume the export contains every research file.
+This GitHub repository is the **release export**, not the complete development project. The full source, original-game tools, extracted assets and research are expected at `/Users/olds/Developer/Boofio-Golf` on the owner's Mac. The two repositories have independent histories. Do not replace the full project with this export or merge the histories.
 
-Read `docs/codex/CONTINUE.md` and `docs/codex/STATE.md` before continuing. The first file explains how to install the shared instructions below into the full development project without replacing its existing instructions. Installation is documentation work, not a deployment.
+Read `docs/codex/CONTINUE.md`, `STATE.md` and **`MILESTONE_20.md`**. The current campaign includes the owner's 11 December 2026 corrections and unfinished M19 work. Install the marked continuing-work section below in the full project's instructions, preserving other applicable instructions and newer owner changes. This is a documentation handoff; it is not an application deployment.
 
 <!-- BEGIN BOOFIO CONTINUING WORK -->
-## Goal and priorities
+## Goal and current priorities
 
-The current owner-directed campaign is `docs/codex/MILESTONE_19.md`. Read it in full and execute its enlarged scope, with the shot meter, HUD and native round-setup presentation first. It supersedes the initial M18-derived short queue; retain the protected public-solo baseline and the operating rules below.
+Build a faithful, playable browser recreation of **Mario Golf: Super Rush v4.0.0**, using the owner's existing original game, tools, extracted native assets and footage. Fidelity means matched behaviour, animation and presentation; an internal test pass alone does not establish it.
 
-Build a faithful browser recreation of **Mario Golf: Super Rush v4.0.0**, using the owner's existing original-game reference, extracted assets, tools and recordings. Treat fidelity as observable behaviour and presentation that must be compared, not a label earned by passing internal tests.
+The active campaign is **docs/codex/MILESTONE_20.md**. Read it through its end marker before implementation. Carry forward unfinished M19 requirements. Prioritise working original-style entry/setup, the shot meter/HUD and selected-club behaviour, then complete local play/CPU and public named rooms while integrating the remaining environment, physics and performance work. Use docs/codex/THREEJS_RESEARCH.md, PUBLIC_PLAY_DESIGN.md and the nine references under docs/codex/references/m20/.
 
-Preserve the delivered public game at `https://boofio-golf.jamesolds-279.workers.dev/`. Public Single Player is the first protected capability: one golfer, one ball, all six existing courses and all 21 existing selection entries, with no password, room, second controller or multiplayer connection. Preserve existing working local and online play while improving it.
+Protect public local play at https://boofio-golf.jamesolds-279.workers.dev/. **Play Golf includes single player**: one human and no CPUs must start a complete local round without a username, password, room, second controller or WebSocket. Preserve all six existing courses and all 21 selection entries. Implement local play for up to four total humans/CPUs, with detected/claimed controllers providing the default human count and keyboard/touch remaining valid for solo.
 
-Intentional differences from the original are the approved Boofio intro/title background, **Press A to start**, centred **Play Golf** and **Options** menu choices, removed unwanted menu tiles, public solo access and added online multiplayer. Do not undo these when matching the original. Larger theming, new modes and an engine migration are outside the current fidelity/stabilisation objective.
+## Latest owner decisions supersede older conflicting instructions
 
-Online access remains password-free: the owner's separately configured network may host; the guest network `159.196.107.59` may join; at most one host and one guest occupy a room. Preserve automatic reconnect sessions, turn ownership and server-side admission. These checks must never gate public solo or its assets. Never enrol a cloud runner's address as the owner's network.
+- Use native illustrated tiles for **Play Golf** and **Online Multiplayer**, with Options available. Preserve the native black footer, red/white button indicators, original typography and selection treatments. Generic flat buttons are not a substitute. The latest supplied layouts supersede earlier requests to centre every control.
+- Online play is **public from any network**. Any visitor can enter a display name, create a randomly named room or join a named room. The creator is that room's host. Start Game appears at two humans. Use a maximum of four humans per online room as the current implementation choice. Retire fixed owner/guest IP admission, the old 159.196.107.59 restriction, passwords, special host launchers and invitation-token prerequisites. Room names are explicitly requested. Preserve anonymous reconnect identity and server-side membership/turn checks.
+- Use exactly **one standard club set per character**. Remove Star/Super Star selection and upgrade-set dependencies. Retain character-specific standard stats, normal spin/shaping and character Special Shots when enabled by the rules.
+- The approved intro is unskippable in normal app navigation, defaults to sound on, has no Skip or Enable Sound overlays, and ends on its last-frame background with Press A to start. If audible autoplay is blocked, use one branded tap/click/Enter interaction before the intro; do not pretend browser policy or device mute can be overridden.
+- Wind choices are **Light, Normal, Strong, Very Strong**. Recover and validate the underlying values in the original. Course setup must visibly expose Tee off / the native A action.
+- Match original art and behaviour first. Selectively benchmark modern rendering techniques; do not convert the whole engine to Ponlai/WebGPU merely because a demo looks impressive.
 
-## Work independently
+These changes are authorised product work. Historical M15–M19 documents remain evidence; their old access restrictions, two-seat limits and exclusions of CPU play do not override the latest owner request.
 
-Read the current state, relevant local instructions, original-game research and the existing behaviour matrix. Maintain one authoritative working backlog. Update it and the concise continuation state as work progresses. Historical milestone results remain historical evidence.
+## Work independently and compare against evidence
 
-Choose the highest-priority reproducible defect or uncertainty, obtain the missing evidence, fix it in the source, compare the result, run relevant regressions, checkpoint and continue to the next item. A completed subtask, a failed test, an unresolved physical-controller check or a milestone number is not by itself a reason to ask the owner what to do next. Carry out ordinary authorised reversible engineering and release preparation without repeated permission requests.
+Use one authoritative backlog and preserve existing defect IDs. Reproduce a real discrepancy, inspect the original assets/game, make a testable hypothesis, implement a coherent fix, compare matched frames and motion, run the relevant regressions, checkpoint and continue. Do not stop at an implementation plan or ask the owner to approve routine decisions already within this goal.
 
-Use the available original game and tools before inventing approximations. Match the relevant golfer, course, lie, club, wind, shot input, camera and state. Establish which observations are facts and which remain hypotheses. Use separate held-out cases where a fitted rule is supposed to generalise. Internal regression success proves consistency, not original-game parity.
+Use the actual original golfer, course, club, lie, wind, input and camera state. Separate direct observations, user-requested adaptations, inferred formulas and unresolved details. Still images establish composition, not hidden alpha channels, complete motion curves or exact physics coefficients. Use held-out cases for fitted rules. The original emulator's wall-clock timing is not a reliable timing reference when it runs below native speed.
 
-## Evidence and quality
+Do not trade away fonts, transparent-edge colour, gradients, material animations, scenery or shot behaviour to make a performance number pass. Profile before optimising. Keep the production quality baseline fixed during a native-resolution comparison.
 
-Repair player-visible graphics and behaviour without trading away the target: retain fonts, alpha, transparent-edge colour, gradients, material animation, shadows, terrain detail and shot behaviour. Investigate costs before choosing optimisations. Do not silently reduce the framebuffer, remove scenery, shorten presentation or weaken acceptance thresholds to obtain a pass.
+## Verification, release and continuation
 
-Distinguish accelerated legal-replay progression tests, normal-speed input/play tests, uncaptured frame timing, visual comparisons and physical two-home controller tests. Record the exact tested revision, app/manifest IDs, fixture, conditions and raw evidence. Retain failed and interrupted runs. Do not retry unchanged trials until a favourable sample can be reported as success.
+Follow the frozen-candidate checks and release policy in CONTINUE.md and MILESTONE_20.md. Distinguish normal-speed play, accelerated legal progression, uncaptured pacing, screenshot comparisons and physical controller testing. Record exact source/export commits, app and manifest IDs, fixture and raw results; retain failed runs. Do not retry unchanged tests until a favourable result appears.
 
-Use the frozen-candidate checks and release policy in `docs/codex/CONTINUE.md`. Preserve a known-good public-solo rollback. Check actual production after any deployment; a localhost pass does not establish hosted performance.
+Continue the already authorised source/export/GitHub/R2/Cloudflare workflow when its applicable release gates pass. Preserve an independently deployable solo rollback and its assets. A documentation commit or passing localhost test does not establish that a public release is updated. Verify the public site after deployment, including solo and the changed online flow.
 
-## Resource and stopping discipline
+Keep one serial owner of heavy Mac emulator/browser/GPU profiling. Delegate independent source analysis and review where useful. Preserve originals, user files and unrelated processes. Check actual disk/memory pressure before expensive work; do not attribute every stall to historical swapping.
 
-Keep one serial owner for heavy browser/emulator/renderer profiling on the Mac. Delegate independent source analysis or review when useful, then integrate and verify. Inspect disk and memory pressure before expensive campaigns. Preserve originals, useful evidence, user files and unrelated processes; clean only identified disposable task outputs through authorised reversible actions.
-
-Continue while useful authorised work is possible. If an actual access boundary, missing indispensable input, runtime/budget limit or exhausted diagnostic path prevents progress, save the exact continuation point and explain the narrow blocker. Do not bypass tool permissions or claim work continues after the agent stops. When one item is blocked, continue another unblocked item.
-
-Keep updates concise and centred on what changed, what the evidence establishes and what is next. Do not ask the owner to design the next milestone. Never call the whole game perfect on the strength of a finite test set.
+Continue until the agreed scope meets its checks or a genuine access/input/runtime limit prevents more useful authorised work. At a necessary stop, record exact state, next command, evidence and narrow blockers; continue other unblocked items where possible. Do not bypass permission boundaries or promise work will continue after the agent stops. Do not call finite tested coverage universal perfection.
 <!-- END BOOFIO CONTINUING WORK -->

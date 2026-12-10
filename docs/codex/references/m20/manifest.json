@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "title": "Boofio Golf Milestone 20 user reference images",
+  "prepared_date": "2026-12-11",
+  "prepared_timezone": "Australia/Sydney",
+  "provenance": "Nine user-supplied reference stills; copied byte-for-byte without conversion, resizing, cropping or modification.",
+  "image_count": 9,
+  "total_image_bytes": 506398,
+  "files": [
+    {
+      "source_filename": "images (10).webp",
+      "target_path": "docs/codex/references/m20/main-menu-native-tiles.webp",
+      "sha256": "310168357fa9a1f141d1512b2157c70735300092d576a87d6fcba0acac2bb0b0",
+      "bytes": 32126,
+      "dimensions": {
+        "width": 597,
+        "height": 335
+      }
+    },
+    {
+      "source_filename": "Mario-Golf-Super-Rush-How-To-Play-Multiplayer.webp",
+      "target_path": "docs/codex/references/m20/controller-selection-native.webp",
+      "sha256": "492131d080cc6f6fcdae9becad6980047596f84bec42544060207fb99a717098",
+      "bytes": 53312,
+      "dimensions": {
+        "width": 1200,
+        "height": 675
+      }
+    },
+    {
+      "source_filename": "a4490e2fd543a97148528c84a27a4cdb.webp",
+      "target_path": "docs/codex/references/m20/player-setup-cpu.webp",
+      "sha256": "2bbd61dd86197b1ea8a7fa3a3b548fb75828dff47fd52585bd2c7ac50b12cb09",
+      "bytes": 47636,
+      "dimensions": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "source_filename": "2021070109051400-0E6C26C50905218949356D658355C289.webp",
+      "target_path": "docs/codex/references/m20/player-setup-four-humans.webp",
+      "sha256": "fe732cd4c8847988a1c19bbd479f4f315391cf0768f03ce8da76e6006254c27b",
+      "bytes": 15892,
+      "dimensions": {
+        "width": 991,
+        "height": 557
+      }
+    },
+    {
+      "source_filename": "images (9)(1).webp",
+      "target_path": "docs/codex/references/m20/character-selection-stats.webp",
+      "sha256": "121b3b6b8b20c31b5c4aebfb3bcc87c8521469fbc8c0192555de9a3ea2fce4f7",
+      "bytes": 38396,
+      "dimensions": {
+        "width": 739,
+        "height": 415
+      }
+    },
+    {
+      "source_filename": "mario-golf-super-rush-screenshot.jpg",
+      "target_path": "docs/codex/references/m20/shot-meter-slope-and-clubs.jpg",
+      "sha256": "feced3d4377e5945b02eb6b31407f8b7d8610f1dce24fe7aea0af89d3510cf68",
+      "bytes": 118260,
+      "dimensions": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "source_filename": "images (11).webp",
+      "target_path": "docs/codex/references/m20/overhead-aim-and-haze.webp",
+      "sha256": "4ac542d80d8d3f2f2e26450df9a743a372680329a71dce003ef16119db3269fc",
+      "bytes": 34388,
+      "dimensions": {
+        "width": 739,
+        "height": 415
+      }
+    },
+    {
+      "source_filename": "mario-golf-super-rush-nintendo-switch.webp",
+      "target_path": "docs/codex/references/m20/bunker-sand-and-grass.webp",
+      "sha256": "637b5f5def45c4d2c155b1a2b27c56b2fd9618749063d2ed2be386d6cb5dd9a4",
+      "bytes": 131400,
+      "dimensions": {
+        "width": 1280,
+        "height": 927
+      }
+    },
+    {
+      "source_filename": "Mario_Golf_Super_Rush_motion_controls.webp",
+      "target_path": "docs/codex/references/m20/motion-controls-guide-layout.webp",
+      "sha256": "afbf143eb05d10885b987415578167bbf205e24859d3bd5067e001ae2f6a8b88",
+      "bytes": 34988,
+      "dimensions": {
+        "width": 825,
+        "height": 465
+      }
+    }
+  ],
+  "missing_references": [
+    {
+      "source_description": "images (7): special-shot animation reference mentioned by the user",
+      "status": "Not present among the nine supplied files.",
+      "next_action": "Continue using existing original-game footage or capture the connected original game; this does not block the other work."
+    }
+  ]
+}
