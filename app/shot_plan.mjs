@@ -1,6 +1,7 @@
 // The overhead planning view uses the live course and the active player's heading.
 // Draw the range scale in world coordinates so it follows zoom, camera and aim.
 import * as T from 'three';
+import {formatGolfDistance} from './hole_distance.mjs';
 
 const canvas=document.getElementById('planOverlay');
 const ctx=canvas.getContext('2d');
@@ -18,10 +19,10 @@ export function planCamera(ball,forward,range){
   position.y+=span*1.55;
   return {position,target,fov:40};
 }
-export function drawPlan(camera,ball,forward,cup,range,ground,portrait){
+export function drawPlan(camera,ball,forward,cup,range,ground,portrait,unit='yd'){
   const w=innerWidth,h=innerHeight,dpr=devicePixelRatio;
   const key=[w,h,dpr,range,ball.x,ball.y,ball.z,cup.x,cup.y,cup.z,forward.x,forward.z,
-    portrait.hidden,portrait.complete,portrait.currentSrc,camera.fov,...camera.matrixWorldInverse.elements].join(',');
+    portrait.hidden,portrait.complete,portrait.currentSrc,camera.fov,unit,...camera.matrixWorldInverse.elements].join(',');
   if(key===lastPlan)return;
   lastPlan=key;
   if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){
@@ -56,10 +57,10 @@ export function drawPlan(camera,ball,forward,cup,range,ground,portrait){
     ctx.lineWidth=Math.max(2,h/220);ctx.strokeStyle='#20232a';ctx.strokeText(text,...xy);
     ctx.fillStyle=colour;ctx.fillText(text,...xy);
   }
-  label(Math.round(Math.hypot(cup.x-ball.x,cup.z-ball.z))+' u', [flag[0],flag[1]-h*.025],.025,'#76e77f');
+  label(formatGolfDistance(Math.hypot(cup.x-ball.x,cup.z-ball.z),unit), [flag[0],flag[1]-h*.025],.025,'#76e77f');
   const rise=floor-ball.y;
   const labelX=T.MathUtils.clamp(end[0]+w*.045,w*.1,w*.85),labelY=T.MathUtils.clamp(end[1],h*.1,h*.90);
-  label(range+' u',[labelX,labelY],.046,'white');
+  label(formatGolfDistance(range,unit),[labelX,labelY],.046,'white');
   label(Number.isFinite(rise)?(Math.abs(rise)<.5?'Level':rise>0?'Uphill':'Downhill'):'No ground',
     [labelX,labelY+h*.033],.023,'white');
   ctx.beginPath();ctx.arc(...centre,h*.023,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();
@@ -77,7 +78,7 @@ export function finderCamera(ball,forward){
   const target=position.clone().addScaledVector(forward,60);target.y+=60*pitch;
   return {position,target,fov:29};
 }
-export function readFinder(camera,ball,ground,limit,solids){
+export function readFinder(camera,ball,ground,limit,solids,unit='yd'){
   const from=camera.position,ray=camera.getWorldDirection(point);
   const cross=t=>{
     const y=from.y+ray.y*t;
@@ -96,5 +97,6 @@ export function readFinder(camera,ball,ground,limit,solids){
   const hit=solids?.sightDistance(from,ray,terrainHit?hi:limit);
   if(hit!=null)hi=hit;else if(!terrainHit)return '—';
   const rise=from.y+ray.y*hi-ball.y;
-  return Math.round(hi*Math.hypot(ray.x,ray.z))+' u   '+(rise>=0?'↑ ':'↓ ')+Math.abs(rise).toFixed(1)+' u';
+  const vertical=unit==='yd'?'ft':'m';
+  return formatGolfDistance(hi*Math.hypot(ray.x,ray.z),unit)+'   '+(rise>=0?'↑ ':'↓ ')+formatGolfDistance(Math.abs(rise),vertical,1);
 }

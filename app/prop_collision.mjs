@@ -1,3 +1,4 @@
+import {ballRadius} from './ball_motion.mjs';
 import * as T from 'three';
 
 // Broad phase by transformed native bounds. Narrow phase uses the same swept
@@ -7,6 +8,7 @@ export function propCollision(rows,buffer,groups,order='XYZ',radians=false){
   const a=new T.Vector3(),b=new T.Vector3(),p=new T.Vector3(),q=new T.Vector3(),move=new T.Vector3();
   const triangle=new T.Triangle(),normal=new T.Vector3(),localA=new T.Vector3(),localB=new T.Vector3();
   const localBounds=new T.Box3(),triBounds=new T.Box3(),visited=new Set();
+  const crossing=new T.Ray();
   for(const group of groups){
     const row=rows[group.key.toLowerCase()];
     if(!row)continue;
@@ -16,6 +18,14 @@ export function propCollision(rows,buffer,groups,order='XYZ',radians=false){
     // Instances share a native mesh. Reject distant triangles before decoding
     // their vertices on every physics step.
     const limits=new Float32Array(vertices.length/9*6);
+    let materials=null;
+    if(row.faceMaterials){
+      materials=new Uint8Array(vertices.length/9);
+      let start=0;
+      for(const [end,material] of row.faceMaterials){
+        materials.fill(material,start,end);start=end;
+      }
+    }
     for(let i=0,j=0;i<vertices.length;i+=9,j+=6){
       for(let axis=0;axis<3;axis++){
         const x=vertices[i+axis],y=vertices[i+axis+3],z=vertices[i+axis+6];
@@ -44,7 +54,7 @@ export function propCollision(rows,buffer,groups,order='XYZ',radians=false){
       rotation.position.fromArray(inst.position);rotation.scale.fromArray(inst.scale);
       rotation.rotation.set(...inst.rotation_degrees.map(v=>radians?v:v*Math.PI/180),order);rotation.updateMatrix();
       const matrix=rotation.matrix.clone(),bounds=box.clone().applyMatrix4(matrix);
-      const inv=matrix.clone().invert(),entry={vertices,limits,facesIn,bounds,matrix,inv,key:group.key,instance:inst.name,
+      const inv=matrix.clone().invert(),entry={vertices,materials,limits,facesIn,bounds,matrix,inv,key:group.key,instance:inst.name,
         stretch:1/Math.max(.00001,Math.min(...inst.scale.map(Math.abs)))};
       if(/\/bridge[^/]*\//.test(group.key)){
         for(let i=0;i<vertices.length;i+=9){
@@ -63,8 +73,10 @@ export function propCollision(rows,buffer,groups,order='XYZ',radians=false){
         }
     }
   }
-  function sweep(from,to,radius=.022){
+  function sweep(from,to,radius=ballRadius,foliage){
     a.set(from.x,from.y,from.z);b.set(to.x,to.y,to.z);move.subVectors(b,a);
+    const length=move.length();
+    if(foliage && length){crossing.origin.copy(a);crossing.direction.copy(move).divideScalar(length);}
     box.makeEmpty().expandByPoint(a).expandByPoint(b).expandByScalar(radius);
     let best=null;visited.clear();
     for(let x=Math.floor(box.min.x/cell);x<=Math.floor(box.max.x/cell);x++)
@@ -79,8 +91,23 @@ export function propCollision(rows,buffer,groups,order='XYZ',radians=false){
           for(let n=0;n<count;n++){
             const id=subset?subset[n]:n,i=id*9,j=id*6;
             if(limits[j]>hi.x || limits[j+3]<lo.x || limits[j+1]>hi.y || limits[j+4]<lo.y || limits[j+2]>hi.z || limits[j+5]<lo.z)continue;
+            const leaf=entry.materials?.[id]===0x18;
+            if(leaf && (!foliage || !length))continue;
             triangle.a.fromArray(v,i);triangle.b.fromArray(v,i+3);triangle.c.fromArray(v,i+6);
-            for(const vertex of [triangle.a,triangle.b,triangle.c])vertex.applyMatrix4(entry.matrix);
+            triangle.a.applyMatrix4(entry.matrix);triangle.b.applyMatrix4(entry.matrix);triangle.c.applyMatrix4(entry.matrix);
+            if(leaf){
+              // A CBCOL leaf face affects passage through the face. It cannot
+              // support a resting sphere. Shared edges represent one crossing.
+              if(!crossing.intersectTriangle(triangle.a,triangle.b,triangle.c,false,p))continue;
+              const t=p.distanceTo(a)/length;
+              if(t>0 && t<=1 && t<foliage.t){
+                foliage.t=t;triangle.getNormal(normal);
+                if(normal.dot(move)>0)normal.negate();
+                foliage.nx=normal.x;foliage.ny=normal.y;foliage.nz=normal.z;
+                foliage.key=entry.key;foliage.instance=entry.instance;foliage.triangle=id;
+              }
+              continue;
+            }
             let t=0;
             for(let j=0;j<24 && t<=(best?.t??1);j++){
               p.copy(a).addScaledVector(move,t);triangle.closestPointToPoint(p,q);
@@ -91,7 +118,8 @@ export function propCollision(rows,buffer,groups,order='XYZ',radians=false){
               }else normal.divideScalar(d);const closing=-move.dot(normal);
               if(closing<=1e-8)break;
               if(d<=radius+1e-6){
-                best={t,point:q.clone().addScaledVector(normal,radius+.0001),normal:normal.clone(),key:entry.key,instance:entry.instance,triangle:id};break;
+                best={t,point:q.clone().addScaledVector(normal,radius+.0001),normal:normal.clone(),key:entry.key,
+                  instance:entry.instance,triangle:id,material:entry.materials?.[id]};break;
               }
               t+=(d-radius)/closing;
             }

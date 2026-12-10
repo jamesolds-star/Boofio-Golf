@@ -6,7 +6,7 @@
 .controller-active #clubSidebar {right:0;top:31%;height:60%;width:9.5vw}
 .controller-active #clubList button {min-height:0;line-height:1.05}
 .controller-active .gaugeVisual {right:13%;top:19%;height:75%}
-#play .gaugeVisual {left:73.5%;right:auto;top:11%;height:84%;width:15%;filter:none}
+#play .gaugeVisual {left:calc(50% + min(23.5vw,41.7778vh));right:auto;top:calc(50% - min(21.9375vw,39vh));height:min(47.25vw,84vh);width:min(15vw,26.6667vh);filter:none}
 #shotGauge {width:100%;height:100%;display:block}
 #play .holeHUD {width:8.9vw}
 #play .activeHUD {width:20.4vw}

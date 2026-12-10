@@ -5,8 +5,9 @@ const legacyAssets='super-rush-4.0.0/terrain-physics-v2';
 const fieldsVersion='super-rush-4.0.0/traditional-fields-v4';
 const rosterVersion='super-rush-4.0.0/standard-roster-v5';
 const fruitVersion='super-rush-4.0.0/fruit-flight-v6';
-export const assetVersion='super-rush-4.0.0/putt-range-v7';
-const hasRatings=state=>[assetVersion,fruitVersion,rosterVersion].includes(state.assetVersion);
+const rangeVersion='super-rush-4.0.0/putt-range-v7';
+export const assetVersion='super-rush-4.0.0/green-putt-v8';
+const hasRatings=state=>[assetVersion,rangeVersion,fruitVersion,rosterVersion].includes(state.assetVersion);
 export const schemaVersion=2;
 
 export function snapshot({course,hole,tee,pin=0,cup,honour,active,sequence,seed,weather,format,firstHole,lastHole,players,golfers,bags,scores,phase,ratingVersion=currentRatings,specialRules=false,energy=[0,0],zones=[]}){
@@ -35,10 +36,10 @@ export function acceptsShot(state,command,seat,clubs){
   const legacy=state.version===1 && state.assetVersion===legacyAssets;
   if(legacy){
     if(command.rated!==undefined || command.sections!==undefined || command.special!==undefined)return false;
-  }else if(state.version!==schemaVersion || ![fieldsVersion,rosterVersion,fruitVersion,assetVersion].includes(state.assetVersion))return false;
+  }else if(state.version!==schemaVersion || ![fieldsVersion,rosterVersion,fruitVersion,rangeVersion,assetVersion].includes(state.assetVersion))return false;
   if(command.ratingVersion!==undefined && (!command.rated || !hasRatings(state) || ![1,currentRatings].includes(command.ratingVersion)))return false;
   if(command.rated && hasRatings(state) && command.ratingVersion!==(state.ratingVersion??currentRatings))return false;
-  if(command.puttRange!==undefined && (state.assetVersion!==assetVersion || command.club!=='putter' || !puttSetting(command.puttRange)))return false;
+  if(command.puttRange!==undefined && (![assetVersion,rangeVersion].includes(state.assetVersion) || command.club!=='putter' || !puttSetting(command.puttRange)))return false;
   const player=state.players[seat];
   if(command.rated!==undefined && command.rated!==true)return false;
   if(command.sections!==undefined && (!Array.isArray(command.sections) || command.special!==undefined || command.club==='putter' ||

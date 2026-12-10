@@ -1,202 +1,248 @@
-// Three rest-pose layers from shot_ui.cbfmd. Bend and power are applied in screen space.
-const canvas=document.querySelector('#shotGauge');
-const mainContext=canvas.getContext('2d');
-const fullMeter=document.createElement('canvas');
-fullMeter.setAttribute('aria-hidden','true');
-fullMeter.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
-fullMeter.hidden=true;
-canvas.after(fullMeter);
-const fullContext=fullMeter.getContext('2d');
-let meterKey='',compositing=false;
-const [body,neutral,fill,riskZone,marker,symbols]=await Promise.all(['body','neutral','fill','risk','marker','symbols'].map(async name=>{
-  const im=new Image();
-  im.src='/gauge/'+name+'.png';
-  await im.decode();
-  return im;
+// The native shot_ui plane and its foreground symbols share one visible canvas.
+// Static mesh bakes and the charged painting are retained offscreen.
+import * as distanceLabels from './hole_distance.mjs';
+const formatGolfDistance=distanceLabels.formatGolfDistance??((world,unit)=>Math.round(unit==='m'?world:world/(unit==='ft'?.3048:.9144))+' '+unit);
+const canvas=document.querySelector('#shotGauge'),screen=canvas.getContext('2d');
+const [checker,neutral,fill,riskZone,marker,symbols]=await Promise.all(['body','neutral','fill','risk','marker','symbols'].map(async name=>{
+ const image=new Image();image.src='/gauge/'+name+'.png';await image.decode();return image;
 }));
-let lastSections=null,arrows=[];
+const surface=()=>document.createElement('canvas');
+const back=surface(),charged=surface(),front=surface(),labels=new Map();
+const base=back.getContext('2d'),colour=charged.getContext('2d'),overlay=front.getContext('2d');
+const baseX=69,bottom=482,half=10;
+let lastInputs,cssWidth=0,cssHeight=0,oldStatic='',oldGreen='',oldState='',lastSections,arrows=[];
+new ResizeObserver(([entry])=>{
+ cssWidth=entry.contentRect.width;cssHeight=entry.contentRect.height;
+ if(lastInputs)drawShotGauge(lastInputs);
+}).observe(canvas);
+if(document.fonts && !document.fonts.check('15px Logona')){
+ document.fonts.load('15px Logona').then(()=>{
+  labels.clear();oldStatic=oldState='';
+  if(lastInputs)drawShotGauge(lastInputs);
+ }).catch(error=>console.warn('Shot meter font',error));
+}
+
+function labelTile(value){
+ if(!labels.has(value)){
+  const tile=surface();tile.width=164;tile.height=46;
+  const pen=tile.getContext('2d');pen.scale(2,2);pen.font='15px Logona';pen.lineWidth=3.7;pen.lineJoin='round';
+  const ink=pen.measureText(value);
+  const cx=41+(ink.actualBoundingBoxLeft-ink.actualBoundingBoxRight)/2;
+  const cy=11.5+(ink.actualBoundingBoxAscent-ink.actualBoundingBoxDescent)/2;
+  pen.strokeStyle='#18181a';pen.fillStyle='white';pen.strokeText(value,cx,cy);pen.fillText(value,cx,cy);
+  labels.set(value,tile);
+ }
+ return labels.get(value);
+}
+export function prepareDriverLabels(yards){
+ if(Number.isInteger(yards)){labelTile(yards+' yd');labelTile(Math.floor(yards/2)+' yd');}
+}
 function shapeFrames(sections,phase){
  if(sections!==lastSections){lastSections=sections;arrows=[];}
  const now=performance.now();
  return (sections??[]).map(([x,y],i)=>{
-  // Stick magnitude maps to three authored power clips. The selection
-  // boundaries are provisional. The visibility masks and keys are native.
   const tier=Math.min(3,Math.ceil(Math.hypot(x,y)*3));
   if(arrows[i]?.tier!==tier)arrows[i]={tier,started:now};
-  const end=10*tier-1;
-  return tier?Math.min(end,phase==='shape'?Math.floor((now-arrows[i].started)*.06):end):-1;
+  return tier?Math.min(10*tier-1,phase==='shape'?Math.floor((now-arrows[i].started)*.06):10*tier-1):-1;
  });
 }
-function tintedFill(color){
-  const layer=document.createElement('canvas');
-  layer.width=44;layer.height=508;
-  const c=layer.getContext('2d');
-  c.drawImage(fill,90,513,44,508,0,0,44,508);
-  c.globalCompositeOperation='multiply';
-  c.fillStyle=color;c.fillRect(0,0,44,508);
-  c.globalCompositeOperation='destination-in';c.drawImage(fill,90,513,44,508,0,0,44,508);
-  return layer;
+function resetLayer(context,w,h){
+ if(context.canvas.width!==w || context.canvas.height!==h){context.canvas.width=w;context.canvas.height=h;}
+ context.setTransform(w/162,0,0,h/500,0,0);context.clearRect(0,0,162,500);
 }
-const strokeFill=tintedFill('#ffad10'),puttFill=tintedFill('#268dff');
-const top=46,bottom=480,height=bottom-top,half=9.5;
-const back=document.createElement('canvas'),base=back.getContext('2d'),labels=new Map();
-let backKey='',previous='',lastInputs=null,cssWidth=0,cssHeight=0;
-// Reading layout after score and club-list DOM writes forced a synchronous reflow at handover.
-new ResizeObserver(([entry])=>{
-  cssWidth=entry.contentRect.width;
-  cssHeight=entry.contentRect.height;
-  if(lastInputs)drawShotGauge(lastInputs);
-}).observe(canvas);
+function chargedStrips(){
+ // The recovered gauge_mt has three longitudinal tones. Sample the native
+ // boundaries once. Map each tone to its displayed swatch, measured in
+ // the same columns on the Bowser Jr. drive and putt at 720p.
+ const tile=surface();tile.width=44;tile.height=1;
+ const ctx=tile.getContext('2d');ctx.drawImage(fill,90,900,44,1,0,0,44,1);
+ const pixels=ctx.getImageData(0,0,44,1).data,strips=[];
+ const amber=['#ffa400','#ffa600','#ffa900'],blue=['#00a0ff','#00a0ff','#00a2ff'];
+ for(let i=0;i<44;i++){
+  if(i && pixels[i*4]===pixels[(i-1)*4])continue;
+  const index=Math.min(strips.length,2);
+  strips.push({edge:-half+(2*half)*i/44,amber:amber[index],blue:blue[index]});
+ }
+ return strips;
+}
+const strips=chargedStrips();
 
-function labelTile(value){
-  if(!labels.has(value)){
-    const tile=document.createElement('canvas');tile.width=156;tile.height=44;
-    const c=tile.getContext('2d');c.scale(2,2);c.fillStyle='white';c.strokeStyle='#172028';
-    c.lineWidth=3.7;c.font='15px Logona';c.lineJoin='round';
-    c.strokeText(value,2,16);c.fillText(value,2,16);labels.set(value,tile);
-  }
-  return labels.get(value);
-}
-export function prepareDriverLabels(yards){
-  if(Number.isInteger(yards)){labelTile(yards+' yd');labelTile(Math.floor(yards/2)+' yd');}
-}
+// The 720p v4 putt has 8.7 px squares across a 24 px tube. A 44 x 44
+// crop from greenCheker_mt is one full period, with two 22-pixel cells.
+const checkTile=surface();checkTile.width=44;checkTile.height=44;
+checkTile.getContext('2d').drawImage(checker,90,8,44,44,0,0,44,44);
+const checkPlane=surface();checkPlane.width=61;checkPlane.height=1320;
+const checkCtx=checkPlane.getContext('2d');
+checkCtx.translate(checkPlane.width/2,checkPlane.height);
+checkCtx.fillStyle=checkCtx.createPattern(checkTile,'repeat');
+checkCtx.fillRect(-checkPlane.width/2,-checkPlane.height,checkPlane.width,checkPlane.height);
+
 export function drawShotGauge(inputs){
-  lastInputs=inputs;
-  if(!cssWidth || !cssHeight)return;
-  const {puttFeet=null,shift=0,sections,landed,power,locked,phase,shape,risk,sweep,putt,range,driverYards,distance}=inputs;
-  const fillLevel=phase==='ready'?0:phase==='meter'?power:locked;
-  const settled=['shape','swing','moving','result'].includes(phase);
-  const riskyLie=risk>.3;
-  const bend=putt?0:(riskyLie?-29:0)+shape*21;
-  const pin=distance<=range?Math.round(distance/range*height):-1;
-  const width=Math.max(1,Math.round(cssWidth*devicePixelRatio));
-  const pixels=Math.max(1,Math.round(cssHeight*devicePixelRatio));
-  const level=Math.round(Math.max(0,Math.min(1,fillLevel))*height);
-  const frames=shapeFrames(sections,phase);
-  const state=[phase,frames.join(),shift,sections?.flat().join(),width,pixels,level,Math.round(sweep*100),settled,landed,bend,risk,putt,range,puttFeet,driverYards,pin].join('|');
-  if(state===previous)return;
-  previous=state;
-  if(canvas.width!==width || canvas.height!==pixels){canvas.width=width;canvas.height=pixels;}
-  const x=t=>69+bend*t*t;
-  // Sample curved bands from the mesh bakes. Wings widen towards the top of the risk region.
-  const strip=2;
-  const staticKey=[bend,risk,putt,width,pixels].join(',');
-  if(staticKey!==backKey){
-   backKey=staticKey;back.width=width;back.height=pixels;
-   base.setTransform(width/162,0,0,pixels/500,0,0);
-
-  const riskBand=risk*(riskyLie?.92:.49);
-  for(let i=0;i<height;i+=strip){
-    const h=Math.min(strip,height-i),t=1-(i+h/2)/height,cx=x(t),y=top+i;
-    const src=8+i/height*1013,srcH=h/height*1013;
-    base.save();
-    const bevel=putt?0:.55*Math.max(0,1-i/(height*riskBand));
-    base.transform(1,bevel,0,1,0,(5-cx)*bevel);
-    if(!putt && t>1-riskBand){
-      const wing=(riskyLie?29:14)*(t-1+riskBand)/riskBand;
-      base.globalAlpha=riskyLie?.64:.46;
-      base.drawImage(riskZone,4,src,84,srcH,cx-half-wing,y,wing,h+.3);
-      base.drawImage(riskZone,136,src,84,srcH,cx+half,y,wing,h+.3);
+ lastInputs=inputs;if(!cssWidth||!cssHeight)return;
+ const {putt,puttFeet,driverYards,displayUnit='yd',range,reach=range,distance,green=[],bend=0,risk,addressLie,abbreviatedShape=false,sections,capacity=sections?.length||1,phase,locked,power,sweep,shift,landed}=inputs;
+ const top=putt?50:56,height=bottom-top;
+ const pin=reach>0&&distance>=0&&distance<=reach?distance/reach:-1;
+ const level=Math.min(1,Math.max(0,phase==='ready'?0:phase==='meter'?power:locked));
+ const settled=['shape','swing','moving','result'].includes(phase),shaping=phase==='shape';
+ const frames=shapeFrames(sections,phase);
+ const w=Math.max(1,Math.round(cssWidth*devicePixelRatio)),h=Math.max(1,Math.round(cssHeight*devicePixelRatio));
+ const staticKey=[w,h,putt,puttFeet,driverYards,displayUnit,reach,bend,risk,addressLie,capacity].join('|');
+ const greenKey=green.map(([a,b])=>Math.round(a*h)+'-'+Math.round(b*h)).join('/');
+ const key=[staticKey,greenKey,Math.round(pin*h),phase,abbreviatedShape,Math.round(level*h),frames.join(),sections?.flat().join(),shaping?Math.round(sweep*h):0,shift,landed].join('|');
+ if(key===oldState)return;oldState=key;
+ // Aligned originals show the lower 30% of the meter staying vertical.
+ const x=t=>baseX+bend*(Math.max(0,(t-.30)/.70)**1.56);
+ const y=t=>bottom-height*t;
+ // The Bonny tee, Ridgerock 9I fairway and Highlands 8I rough have
+ // different red-zone extents. Other lies retain the earlier estimate.
+ const rough=addressLie===11||addressLie===14||addressLie===19;
+ const riskDepth=putt?0:rough?.54:addressLie===0?.065:addressLie===5?.12:risk;
+ const wing=rough?32:addressLie===0?14:addressLie===5?26:risk*(risk>.3?72:54);
+ // Bowser Jr.'s charge is flat near the base. The incline increases with
+ // height through the half-power mark, well before the short red zone.
+ const tilt=t=>putt?0:Math.max(0,.6169*t-.1165)+bend*1.56/(.70*height)*Math.max(0,(t-.30)/.70)**.56;
+ const wingWidth=t=>{
+  if(!riskDepth)return 0;
+  const progress=Math.max(0,Math.min(1,(t-1+riskDepth)/riskDepth));
+  if(!rough)return progress*wing;
+  // Original rough colours measured at the tube rim, C05 H16 second shot.
+  const widths=[0,.12,.24,.38,.60,1];
+  const i=Math.min(4,Math.floor(progress*5)),f=progress*5-i;
+  return wing*(widths[i]+f*(widths[i+1]-widths[i]));
+ };
+ function rim(t,side){return [x(t)+side,y(t)+side*tilt(t)];}
+ function line(ctx,t,color,width){
+  ctx.beginPath();ctx.moveTo(...rim(t,-half));ctx.lineTo(...rim(t,half));ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
+ }
+ function band(ctx,a,b,left=-half,right=half){
+  ctx.beginPath();
+  const samples=bend?24:1;
+  for(let i=0;i<=samples;i++){const p=rim(a+(b-a)*i/samples,left);if(!i)ctx.moveTo(...p);else ctx.lineTo(...p);}
+  for(let i=samples;i>=0;i--)ctx.lineTo(...rim(a+(b-a)*i/samples,right));
+  ctx.closePath();
+ }
+ function texture(ctx,im,sourceWidth,sourceHeight,sx,sy){
+  // Checker texels follow the same centreline and transverse transform
+  // as the border, clipped green section and charged strips.
+  if(!bend && putt){ctx.drawImage(im,sx,sy,sourceWidth,sourceHeight,baseX-half,top,2*half,height);return;}
+  for(let i=0;i<height;i+=2){
+   const dy=Math.min(2,height-i),t=1-(i+dy/2)/height,cx=x(t),s=tilt(t);
+   ctx.save();ctx.transform(1,s,0,1,0,-cx*s);
+   ctx.drawImage(im,sx,sy+i/height*sourceHeight,sourceWidth,dy/height*sourceHeight,cx-half,top+i,half*2,dy+.4);ctx.restore();
+  }
+ }
+ const newGeometry=oldStatic!==staticKey;
+ if(newGeometry||greenKey!==oldGreen){
+  oldGreen=greenKey;resetLayer(base,w,h);
+  if(riskDepth){
+   // In the native tee frame the two red wings meet the outer white edges.
+   // The widest row is at the inclined tip.
+   for(const side of [-1,1]){
+    const edge=side*half;
+    base.save();base.beginPath();
+    base.moveTo(...rim(1-riskDepth,edge));
+    for(let i=1;i<=24;i++){
+     const t=1-riskDepth+riskDepth*i/24;base.lineTo(...rim(t,edge));
     }
-    base.globalAlpha=putt?.78:.87;
-    if(putt)base.drawImage(body,90,src,44,srcH,cx-half,y,2*half,h+.3);
-    else base.drawImage(neutral,90,513+i/height*507,44,h/height*507,cx-half,y,2*half,h+.4);
-    base.restore();
+    for(let i=24;i>=0;i--){
+     const t=1-riskDepth+riskDepth*i/24;base.lineTo(...rim(t,edge+side*wingWidth(t)));
+    }
+    base.closePath();base.clip();
+    base.globalAlpha=.70;base.drawImage(riskZone,side<0?4:136,8,84,1013,0,0,162,500);base.restore();
    }
   }
-  function paint(ctx,level){
-   ctx.setTransform(width/162,0,0,pixels/500,0,0);
-   ctx.clearRect(0,0,162,500);
-    ctx.drawImage(back,0,0,162,500);
-    if(bend===0 && level>0){
-      const y=bottom-level,cx=x(0)-half,image=putt?puttFill:strokeFill;
-      ctx.drawImage(image,0,(height-level)/height*508,44,level/height*508,cx,y,half*2,level);
-      if(settled && !putt && !landed && (phase!=='shape'||sweep>.34)){
-        ctx.fillStyle='rgba(239,45,12,.92)';ctx.fillRect(cx,y,half*2,level);
-        if(phase==='shape'){
-          const pulse=bottom-(sweep-.34)/.66*level,span=height/12;
-          const glow=ctx.createLinearGradient(0,pulse-span,0,pulse+span);
-          glow.addColorStop(0,'transparent');glow.addColorStop(.5,'rgba(239,190,172,.92)');glow.addColorStop(1,'transparent');
-          ctx.fillStyle=glow;ctx.fillRect(cx,y,half*2,level);
-        }
-      }
-    }else{
-    for(let i=Math.max(0,Math.ceil((height-level)/strip)*strip);i<height;i+=strip){
-      const h=Math.min(strip,height-i),t=1-(i+h/2)/height,cx=x(t),y=top+i;
-      if(i>=height-level){
-        const image=putt?puttFill:strokeFill;
-        ctx.drawImage(image,0,i/height*508,44,h/height*508,cx-half,y,2*half,h+.3);
-        if(settled && !putt && !landed){
-          const pulse=phase==='shape' && sweep>.34 ? Math.max(0,1-Math.abs(t-(sweep-.34)/.66*fillLevel)*12) : 0;
-          ctx.fillStyle=phase==='shape' && sweep<=.34?'transparent':`rgba(239,${45+145*pulse},${12+160*pulse},.92)`;
-          ctx.fillRect(cx-half,y,2*half,h+.3);
-        }
-      }
-    }
-    }
-    ctx.lineWidth=1.6;ctx.strokeStyle='rgba(255,255,255,.95)';
-    for(const side of [-half,half]){
-      ctx.beginPath();ctx.moveTo(x(0)+side,bottom);
-      ctx.quadraticCurveTo(x(0)+side,bottom-height/2,x(1)+side,top+(putt?0:.55*(side+5)));
-      ctx.stroke();
-    }
-    function tick(t,color,lineWidth){
-      ctx.strokeStyle=color;ctx.lineWidth=lineWidth;ctx.beginPath();
-      ctx.moveTo(x(t)-half,bottom-height*t);ctx.lineTo(x(t)+half,bottom-height*t);ctx.stroke();
-    }
-    tick(0,'#ffa129',2);
-    ctx.beginPath();ctx.moveTo(x(1)-half,top+(putt?0:.55*(5-half)));
-    ctx.lineTo(x(1)+half,top+(putt?0:.55*(5+half)));ctx.strokeStyle='#fff';ctx.lineWidth=1.6;ctx.stroke();
-    if(settled && sections && level>0){
-      sections.forEach(([sx,sy],i)=>{
-        if(i)tick(i*level/(height*sections.length),'#fff',1.5);
-        if(!sx && !sy)return;
-        const mid=(i+.5)*level/(height*sections.length);
-        ctx.save();ctx.translate(x(mid),bottom-height*mid);ctx.rotate(Math.atan2(sx,sy));
-        const tier=arrows[i].tier;
-        ctx.drawImage(symbols,frames[i]*96,(tier-1)*96,96,96,-21,-21,42,42);ctx.restore();
-      });
-    }
-    if(pin>=0){
-      const t=pin/height,y=bottom-pin,flagX=x(t)+half+2;
-      tick(t,'#df4a36',2);ctx.drawImage(symbols,0,288,96,96,flagX-3,y-15,18,18);
-    }
-    if(settled){
-      tick(level/height,'#fff',2);
-      if(!putt && (phase!=='shape' || sweep>.65)){
-        const cx=x(level/height)+Math.max(-1,Math.min(1,shift/.045))*half;
-        const y=bottom-level;
-        ctx.drawImage(marker,cx-4,y-6,8,6);
-      }
-    }
-    function label(value,tx,ty){
-      ctx.drawImage(labelTile(value),tx,ty-16,78,22);
-    }
-    const amount=puttFeet??driverYards??range,unit=puttFeet?'ft':driverYards==null?'u':'yd';
-    label(Math.round(amount)+' '+unit,x(1)+19,top+7);
-    label(Math.floor(amount/2)+' '+unit,x(.5)+19,top+height/2+5);
+  // gaugeGray's sampled texel has alpha 206.  The 720p tee shows a neutral
+  // interior over grass and sky with about 45% of the scene transmitted.
+  band(base,0,1);base.save();base.clip();base.globalAlpha=.68;base.drawImage(neutral,91,700,42,16,0,0,162,500);base.restore();
+  if(green.length){
+   base.save();const clip=new Path2D();
+   for(const [a,b] of green){
+    const points=[];for(let i=0;i<=24;i++)points.push(rim(a+(b-a)*i/24,-half));
+    for(let i=24;i>=0;i--)points.push(rim(a+(b-a)*i/24,half));
+    clip.moveTo(...points[0]);for(const point of points.slice(1))clip.lineTo(...point);clip.closePath();
+   }
+   base.clip(clip);const sourceHeight=checkPlane.height*height/(bottom-50);
+   texture(base,checkPlane,checkPlane.width,sourceHeight,0,checkPlane.height-sourceHeight);base.restore();
   }
-  // Outside the risk bend, power only changes the height of a straight fill.
-  // Retain both native endpoint paintings and reveal complementary pixel rows.
-  // The pin, score labels and all alpha-covered edges are painted exactly once.
-  if(!settled && !bend && (phase==='ready' || phase==='meter')){
-    const key=[staticKey,pin,puttFeet,driverYards,range].join('/');
-    if(!compositing || key!==meterKey){
-      paint(mainContext,0);
-      if(key!==meterKey){
-        fullMeter.width=width;fullMeter.height=pixels;paint(fullContext,height);
-        meterKey=key;
-      }
-      compositing=true;
-    }
-    fullMeter.hidden=level===0;
-    if(level){
-      const edge=Math.round((bottom-level)*pixels/500)/pixels*100;
-      canvas.style.clipPath='inset(0 0 '+(100-edge)+'% 0)';
-      fullMeter.style.clipPath='inset('+edge+'% 0 0 0)';
-    }else canvas.style.clipPath='';
-    return;
+ }
+ if(newGeometry){
+  oldStatic=staticKey;resetLayer(colour,w,h);resetLayer(overlay,w,h);
+  // Paint over the preceding strip so their antialiased shared edge has
+  // full coverage on curved lies. No per-scanline texture rebake on aim.
+  for(const strip of strips){
+   colour.fillStyle=putt?strip.blue:strip.amber;
+   band(colour,0,1,strip.edge,half);colour.fill();
   }
-  if(compositing){compositing=false;fullMeter.hidden=true;canvas.style.clipPath='';}
-  paint(mainContext,level);
+  // Draw the border once, above the fill and any checker segments.
+  band(overlay,0,1);overlay.lineWidth=1.55;overlay.strokeStyle='rgba(255,255,255,.98)';overlay.stroke();
+  if(!putt)for(let i=1;i<capacity;i++)line(overlay,i/capacity,'rgba(255,255,255,.9)',1);
+  line(overlay,.004,putt?'#6fecff':'#ff9e12',3.3);
+  const unit=displayUnit==='m'?'m':putt?'ft':'yd';
+  const full=putt&&unit==='ft'&&puttFeet?puttFeet:!putt&&driverYards&&unit==='yd'?driverYards:null;
+  function label(t,amount){
+   const text=full!=null?amount+' '+unit:formatGolfDistance(reach*t,unit);
+   // The top and halfway labels stay centred in a fixed column even when
+   // the gauge tip crosses that column (Highlands 18, original +40 px).
+   const width=62.3,height=21.6;
+   overlay.drawImage(labelTile(text),baseX+44-width/2,y(t)+(putt?1:-2)-height/2,width,height);
+  }
+  label(1,full);label(.5,Math.floor(full/2));
+ }
+ resetLayer(screen,w,h);screen.drawImage(back,0,0,162,500);
+ if(level){
+  screen.save();band(screen,0,level);screen.clip();
+  screen.drawImage(charged,0,0,162,500);
+  // Unskipped v4 shots turn red and carry a separate travelling white
+  // wave. The abbreviated Bonny drive stays amber through take-away.
+  const wave=shaping && sweep>0 && !abbreviatedShape;
+  if(!putt && !landed && (wave || (phase==='swing'&&!abbreviatedShape) || phase==='moving' || phase==='result')){
+   screen.fillStyle='#ff3300';
+   const activeSegment=Math.min(capacity-1,Math.floor(level*sweep*capacity));
+   if(capacity===1 || !sections){screen.fillRect(0,0,162,500);}
+   else{
+    // split_ex01/02 and split_timing01–04 leave neighbouring sections amber.
+    sections.forEach(([horizontal,vertical],i)=>{
+     if(!(horizontal||vertical||wave&&i===activeSegment))return;
+     band(screen,i/capacity,Math.min(level,(i+1)/capacity));screen.fill();
+    });
+   }
+   if(wave){
+    const t=level*Math.min(1,sweep),frontY=y(t),length=height*.10,s=tilt(t);
+    band(screen,activeSegment/capacity,Math.min(level,(activeSegment+1)/capacity));screen.clip();
+    screen.transform(1,s,0,1,0,-x(t)*s);
+    const light=screen.createLinearGradient(0,frontY,0,frontY+length);
+    light.addColorStop(0,'rgba(255,255,255,.72)');light.addColorStop(.07,'rgba(255,255,255,.71)');light.addColorStop(1,'rgba(255,255,255,0)');
+    screen.fillStyle=light;screen.fillRect(0,frontY,162,length);
+   }
+  }
+  screen.restore();
+ }
+ if(settled && !landed && sections && level>0){
+  sections.forEach(([sx,sy],i)=>{
+   if(!sx&&!sy)return;
+   const mid=(i/capacity+Math.min(level,(i+1)/capacity))/2;
+   screen.save();screen.translate(x(mid),y(mid));screen.rotate(Math.atan2(sx,sy));
+   screen.drawImage(symbols,frames[i]*96,(arrows[i].tier-1)*96,96,96,-21,-21,42,42);screen.restore();
+  });
+ }
+ if(level>0 && !putt){
+  // The original orange leading edge reaches across the red wings as the
+  // charge enters them. Frame 11346 adds the white automatic shift cursor.
+  const span=half+wingWidth(level),angle=Math.atan(tilt(level));
+  screen.beginPath();screen.moveTo(...rim(level,-span));screen.lineTo(...rim(level,span));
+  screen.lineWidth=3.5;screen.strokeStyle='#ff9000';screen.stroke();
+  if(settled){
+   const released=phase==='moving'||phase==='result';
+   const side=released?Math.max(-1,Math.min(1,(shift??0)/.045))*span:0;
+   const [mx,my]=rim(level,side);
+   screen.save();screen.translate(mx,my+2.5);screen.rotate(angle);screen.drawImage(marker,-4.5,0,9,7);screen.restore();
+  }
+ }
+ screen.drawImage(front,0,0,162,500);
+ if(pin>=0){
+  // Register the *white cup* to the indicated distance. The recovered red
+  // pennant sits above it and slightly right of the gauge centreline.
+  const size=19;
+  screen.drawImage(symbols,0,288,96,96,x(pin)-.32*size,y(pin)-.85*size,size,size);
+ }
 }

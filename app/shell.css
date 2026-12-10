@@ -123,31 +123,23 @@
 #console .holeCallout img{transform:scaleX(var(--announcer-flip,-1))}
 #console .holeCallout::before{content:"";position:absolute;left:-.65em;top:20%;height:60%;width:.75em;background:#fffef1;mask:url('/shell/speech.png') center/100% 100% luminance}
 
-/* Rule Details, measured against the 1280 × 720 Bonny menu. */
-#console[data-state=rules]{background:#fffdee;color:#222}
-#console[data-state=rules] #panorama{display:none}
-#console[data-state=rules] #consolePage{width:25.3vw;height:100%;background:white;color:#262626;padding:1.7vh 1.2vw;gap:.35vh;box-shadow:.3vw 0 1vw #2223}
-#console[data-state=rules] .context{color:#555;font-size:1.8vh}
-#console[data-state=rules] h1{background:#212121;color:white;padding:.5vh 1vw;margin:0;font-size:3.4vh}
-#console[data-state=rules] .choice{color:#262626;background:white;border-radius:0;border:0;border-bottom:1px solid #a9a9a9;min-height:7.4vh;padding:.45vh 1vw;box-shadow:none;font-size:2.55vh}
-#console[data-state=rules] .choice .detail{color:inherit}
-#console[data-state=rules] .choice:focus,#console[data-state=rules] .choice.selected{background:linear-gradient(100deg,#0750ff,#08103e);color:white}
-#console .ruleMap{--aspect:1;position:fixed;left:62.65vw;top:47.5vh;transform:translate(-50%,-50%);width:min(66vw,calc(84vh * var(--aspect)));aspect-ratio:var(--aspect);pointer-events:none}
-.ruleMap img{display:block;width:100%;height:100%}
-.ruleMap span{display:grid;place-items:center;position:absolute;transform:translate(-50%,-50%);width:3.2vh;height:3.2vh;border-radius:100%;background:white;color:#151515;font:bold 2.2vh Logona,sans-serif;box-shadow:0 1px 3px #0005}
-.ruleMap .currentHole{width:5.1vh;height:5.1vh;font-size:3.5vh;z-index:1}
-
-#console[data-state=rules] .context{background:none;text-shadow:none}
-#console[data-state=rules] h1{width:100%;box-sizing:border-box;text-shadow:none;text-align:center}
-#console[data-state=rules] button.choice{min-width:0;text-shadow:none;outline-offset:-2px}
-#console[data-state=rules] .choice span,#console[data-state=rules] .choice small{background:none;box-shadow:none;text-shadow:none}
-#console[data-state=rules] .choice:not(:first-of-type){align-items:stretch;flex-direction:column;justify-content:center;gap:.05em;font-weight:400}
-#console[data-state=rules] .choice:not(:first-of-type) span{font-size:2.2vh;text-align:left}
-#console[data-state=rules] .choice small{text-align:center;font-size:2.6vh}
-
-#console[data-state=main] #consolePage{display:block;position:absolute;inset:0;padding:0}
-#console .menuLayout,#console #nativeMainMenu{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-#console[data-state=main] .choice{position:absolute;opacity:0;min-width:0;margin:0}
+/* Native 1920 × 1080 rule canvas and its matching accessible hit targets. */
+#console[data-state=rules]{background:#fffdee;color:#222;--unit:min(.05208333vw,.09259259vh)}
+#console[data-state=rules] #consolePage{position:absolute;inset:0;width:100%;height:100%;padding:0;display:block;background:transparent;box-shadow:none}
+#console[data-state=rules] :is(h1,.context),#console:is([data-state=result],[data-state=scorecard]) :is(h1,.context,.standing,.scoreScroll){position:absolute;clip-path:inset(50%);width:1px;height:1px;padding:0;overflow:hidden;white-space:nowrap}
+#console .ruleLayout,#console #nativeRules{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#console[data-state=rules] button[data-rule]{position:absolute;opacity:0;min-width:0;min-height:0;margin:0}
+#console[data-state=rules] button[data-guide]{position:absolute;top:calc(50% + 472 * var(--unit));bottom:auto!important;right:auto!important;display:flex;align-items:center;justify-content:center;gap:calc(17 * var(--unit));width:auto;height:calc(66 * var(--unit));min-height:0;min-width:0;margin:0;border:0;padding:0 calc(6 * var(--unit));box-shadow:none;border-radius:0;background:transparent;color:white;font:400 calc(36 * var(--unit)) Logona,sans-serif;text-shadow:none}
+#console[data-state=rules] button[data-guide=tee]{left:calc(50% + 803 * var(--unit))}
+#console[data-state=rules] button[data-guide=back]{left:calc(50% + 633 * var(--unit))}
+#console[data-state=rules] button[data-guide=more]{left:calc(50% + 325 * var(--unit))}
+#console[data-state=rules] button[data-guide]:focus-visible{outline:2px solid #9acaff;outline-offset:-2px}
+#console[data-state=rules] button[data-guide] span{font:inherit;background:none;padding:0;text-shadow:none}
+.guideFace{position:relative;display:inline-block;width:calc(42 * var(--unit));height:calc(42 * var(--unit))}
+.guideFace i{display:block;position:absolute;box-sizing:border-box;width:39%;height:39%;border:calc(3 * var(--unit)) solid white;border-radius:50%}
+.guideFace i[data-position=left]{left:0;top:30.5%}.guideFace i[data-position=right]{right:0;top:30.5%}
+.guideFace i[data-position=top]{top:0;left:30.5%}.guideFace i[data-position=bottom]{bottom:0;left:30.5%}
+.guideFace i.pressed{border-color:#ff2530;background:#ff2530}
 #console[data-state=loading]{background:#fff;color:#080808}
 #console[data-state=loading] #consolePage{height:100%;padding:0}
 #console .tipLayout,#console #nativeTip{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
@@ -196,3 +188,11 @@
 #console:is([data-state=online],[data-state=lobby],[data-state=closeRoom]) .back{position:static;margin:0 auto;font-size:inherit!important}
 
 #console[data-participants="1"] .selectionPane{width:calc(100% - var(--roster,20.4167%))}
+
+@font-face{font-family:logona_u;src:url('/shell/logona_u.otf') format('opentype');font-display:swap}
+#console:is([data-state=result],[data-state=scorecard]) #consolePage{--unit:min(.05208333vw,.09259259vh);position:absolute;inset:0;width:100%;height:100%;display:flex;flex-direction:row;align-items:flex-end;justify-content:flex-end;box-sizing:border-box;padding:0 max(calc((100vw - 1920 * var(--unit))/2 + 28 * var(--unit)),2%) calc((100vh - 1080 * var(--unit))/2 + 4 * var(--unit));gap:calc(21 * var(--unit))}
+#console:is([data-state=result],[data-state=scorecard]) .scoreLayout,#console #nativeScorecard{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#console:is([data-state=result],[data-state=scorecard]) #consolePage button{position:relative;inset:auto!important;min-height:0;min-width:0;padding:calc(3 * var(--unit)) calc(10 * var(--unit));width:auto;height:calc(60 * var(--unit));display:flex;border:0;border-radius:0;background:#131a2080;color:white;font:400 calc(29 * var(--unit)) Logona,sans-serif;text-shadow:0 1px 2px #111;box-shadow:none}
+#console:is([data-state=result],[data-state=scorecard]) #consolePage button:focus{outline:2px solid white;outline-offset:-2px}
+#console:is([data-state=result],[data-state=scorecard]) #consolePage button span{font:inherit;background:none;text-shadow:inherit}
+#console:is([data-state=result],[data-state=scorecard]) .matchStanding{margin:0 auto 0 0;max-width:47%;min-width:0;align-self:flex-end;background:#131a2080;color:white;font:400 calc(27 * var(--unit)) Logona,sans-serif}

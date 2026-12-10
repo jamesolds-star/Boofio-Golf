@@ -31,8 +31,8 @@ export function hudText(node,value){
   if(node.textContent!==text)node.textContent=text;
 }
 let lastClubState='';
-export function updateGauge({puttFeet,shift,sections,landed,power,locked,phase,shape,risk,sweep,putt,range,driverYards,distance,lie,stroke,score,name}){
-  drawShotGauge({puttFeet,shift,sections,landed,power,locked,phase,shape,risk,sweep,putt,range,driverYards,distance});
+export function updateGauge({reach,green,bend,addressLie,abbreviatedShape,capacity,displayUnit,puttFeet,shift,sections,landed,power,locked,phase,shape,risk,sweep,putt,range,driverYards,distance,lie,stroke,score,name}){
+  drawShotGauge({reach,green,bend,addressLie,abbreviatedShape,capacity,displayUnit,puttFeet,shift,sections,landed,power,locked,phase,shape,risk,sweep,putt,range,driverYards,distance});
   hudText(el('activeLie'),lie);hudText(el('activeStroke'),'Stroke '+stroke);
   hudText(el('activeScore'),score===0?'±0':score>0?'+'+score:String(score));
   hudText(el('activeName'),name);

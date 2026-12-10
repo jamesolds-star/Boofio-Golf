@@ -1,4 +1,5 @@
 import {acceptsShot,assetVersion,schemaVersion} from './app/round_state.mjs';
+import {ballRadius} from './app/ball_motion.mjs';
 import {CLUBS} from './app/physics.mjs';
 import {currentRatings} from './app/standard_ratings.mjs';
 import hole from './hole.json' with {type:'json'};
@@ -6,7 +7,7 @@ export const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(24)),n=>
 export async function digest(value){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),n=>n.toString(16).padStart(2,'0')).join('');}
 export function initialRound(golfers){
  const [x,y,z]=hole.tee;
- return {version:schemaVersion,assetVersion,ratingVersion:currentRatings,course:'course01',hole:0,tee:0,pin:0,cup:{x:hole.cup[0],z:hole.cup[2]},active:0,sequence:0,seed:1010,phase:'ready',specialRules:false,players:golfers.map((golfer,seat)=>({seat,golfer,equipment:golfer,ball:{x,y:y+.022,z,holed:false},strokes:0})),penalties:[0,0]};
+ return {version:schemaVersion,assetVersion,ratingVersion:currentRatings,course:'course01',hole:0,tee:0,pin:0,cup:{x:hole.cup[0],z:hole.cup[2]},active:0,sequence:0,seed:1010,phase:'ready',specialRules:false,players:golfers.map((golfer,seat)=>({seat,golfer,equipment:golfer,ball:{x,y:y+ballRadius,z,holed:false},strokes:0})),penalties:[0,0]};
 }
 export function commandAllowed(round,c,seat){
  return c && Object.keys(c).every(k=>['version','assetVersion','course','hole','tee','pin','sequence','player','equipment','seed','club','aim','power','spin','shape','loft','rated','ratingVersion','sections','puttRange'].includes(k)) && acceptsShot(round,c,seat,CLUBS);

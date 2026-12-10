@@ -5,10 +5,12 @@ export const windPresets={
   breeze2:{mph:2,label:'2 mph breeze',bearing:198}
 };
 
-export function windText(value){
+export function windText(value,unit='yd'){
   const preset=windPresets[value];
   if(preset)return 'Wind: '+preset.mph+' mph';
-  return Number(value)?Math.abs(Number(value))+' u/s':'Calm';
+  if(!Number(value))return 'Calm';
+  const speed=Math.abs(Number(value));
+  return unit==='m'?Math.round(speed*3.6)+' km/h':Math.round(speed/.44704)+' mph';
 }
 
 export function matchStanding(scores, hole, lastHole=17) {

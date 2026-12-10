@@ -15,19 +15,100 @@ export function lieCode(id){
   return id;
 }
 const noCup={x:1e10,z:1e10};
-const cupRadius=.054,ballRadius=.022;
+// Standard-hole setup replaces the provisional .108 constructor radius.
+// The ball contact path, cup and pole transforms all read the new value.
+export const ballRadius=.04267,cupRadius=.1188,cupModelScale=cupRadius/.054;
+export const cupFloorDepth=.054*cupModelScale;
+export const cupFallDuration=Math.sqrt(2*cupFloorDepth/9.81);
+export const pinScaleXZ=cupRadius/.09,pinScaleY=(cupRadius+2.5)/2.62;
+// The visible shaft radius governs the rendered ball's clearance. The
+// original airborne shaft test uses a distinct cupRadius * 2/9.
+export const pinBaseOffset=.12*pinScaleY-cupRadius,pinRadius=.02287*pinScaleXZ;
+export function cupEntryPose(entry,elapsed){
+  if(!entry || elapsed<0)return null;
+  const t=Math.min(cupFallDuration,elapsed);
+  const dx=entry.x-entry.cupX,dz=entry.z-entry.cupZ;
+  const along=-(dx*entry.ux+dz*entry.uz);
+  const side=dx*entry.uz-dz*entry.ux;
+  const ring=pinRadius+ballRadius;
+  const toPin=Math.abs(side)<ring?Math.max(0,along-Math.sqrt(ring*ring-side*side)):Infinity;
+  const travel=entry.speed*t,straight=Math.min(toPin,travel);
+  let x=dx+straight*entry.ux,z=dz+straight*entry.uz;
+  // After reaching the shaft only the incident tangential motion carries
+  // the captured ball around it. Its terminal pose remains in the cup.
+  if(travel>toPin){
+    const angle=Math.atan2(z,x)+(travel-toPin)*side/(ring*ring);
+    x=ring*Math.cos(angle);z=ring*Math.sin(angle);
+  }
+  const height=ballRadius-.5*9.81*t*t;
+  // The lip's circular cross-section limits the centre as the ball sinks.
+  // Below the lip it fits in the annulus between the pin and inner wall.
+  const reach=Math.sqrt(Math.max(0,ballRadius**2-Math.max(0,height)**2));
+  const radius=Math.hypot(x,z),room=Math.max(ring,cupRadius-reach);
+  if(radius>room){x*=room/radius;z*=room/radius;}
+  else if(radius<ring){
+    if(radius>1e-8){x*=ring/radius;z*=ring/radius;}
+    else{x=-entry.ux*ring;z=-entry.uz*ring;}
+  }
+  return {x:entry.cupX+x,y:entry.y-ballRadius+height+(entry.slopeX??0)*x+(entry.slopeZ??0)*z,z:entry.cupZ+z};
+}
+// Original dry green material, evaluated on the title's 60 Hz clock.
+// The velocity-dependent loss is independent of the terrain gradient.
+const greenFrameRetention=.997,greenFrameLoss=.0002179256*60;
+const greenRetention240=greenFrameRetention**.25;
+function stepShortGreenPutt(b,ground,dt){
+  const x=b.x,z=b.z,h=ground(x,z),e=.25;
+  const sample=(px,pz)=>{const v=ground(px,pz);return Number.isFinite(v)?v:h;};
+  const ax=-7*(sample(x+e,z)-sample(x-e,z))/(2*e);
+  const az=-7*(sample(x,z+e)-sample(x,z-e))/(2*e);
+  let vx=b.vx+ax*dt,vz=b.vz+az*dt;
+  const speed=Math.hypot(vx,vz),q=dt===1/240?greenRetention240:greenFrameRetention**(60*dt);
+  const retained=Math.max(0,speed*q-greenFrameLoss*(1-q)/(1-greenFrameRetention));
+  const scale=speed>0?retained/speed:0;
+  vx*=scale;vz*=scale;
+  b.time+=dt;b.rollTime+=dt;
+  if(Number.isFinite(h)){
+    b.x=x+vx*dt;b.z=z+vz*dt;
+    const next=ground(b.x,b.z);
+    if(Number.isFinite(next) && next+ballRadius>=b.startY-100 && b.time<=60){
+      b.y=next+ballRadius;b.rollout+=Math.hypot(b.x-x,b.z-z);
+      if(retained>=.055 || Math.hypot(ax,az)>greenFrameLoss*60){b.vx=vx;b.vz=vz;return;}
+      b.mode='rest';b.vx=b.vy=b.vz=0;return;
+    }
+  }
+  b.mode='penalty';b.penalty=true;b.vx=b.vy=b.vz=0;
+}
+function nativeTreeImpulse(b,vx,vy,vz,nx,ny,nz,leaf){
+  // Zero-angular-spin slip adjustment and CBCOL material response, both
+  // evaluated against the incident velocity in world units per second.
+  const inward=Math.max(0,-(vx*nx+vy*ny+vz*nz));
+  const tx=vx+nx*inward,ty=vy+ny*inward,tz=vz+nz*inward;
+  const tangent=Math.hypot(tx,ty,tz);
+  const restitution=leaf ? .985 : .85,cap=leaf ? .05/3.6 : 1000/3.6;
+  const slip=tangent>=.00027240696*60 ? .4*Math.min(1,2*(1-restitution)*inward/tangent) : 0;
+  const correction=(leaf ? .2 : 1)*inward+Math.min(restitution*inward,cap);
+  const scale=leaf ? .8 : 1;
+  b.vx=scale*(vx-slip*tx+correction*nx);
+  b.vy=scale*(vy-slip*ty+correction*ny);
+  b.vz=scale*(vz-slip*tz+correction*nz);
+}
 export function ballMotion(base){
+  const foliage={t:Infinity};
+  const centreCorrection=ballRadius-base.RADIUS;
   function launch(ball,club,power,aim,options={}){
     const b=base.launch(ball,club,power,aim,options);
+    b.shortGreenPutt=club==='putter' && options.puttRange===10 && options.shortGreenPutt===true;
     if(club==='putter' && options.puttRange){
-      const scale=puttLaunchScale(options.puttRange);
+      // Short-range full-scale speed is fitted to the original Mario counter
+      // and gauge. Luigi and Bowser Jr. are independent speed checks.
+      const scale=b.shortGreenPutt?4.82/4:puttLaunchScale(options.puttRange);
       b.vx*=scale;b.vz*=scale;
     }
     if(club==='driver' && options.driverScale && options.driverScale!==1){
       const scale=Math.sqrt(options.driverScale);
       b.vx*=scale;b.vy*=scale;b.vz*=scale;
     }
-    b.propHits=0;delete b.treeContact;delete b.recovery;
+    b.propHits=0;b.foliageHits=0;delete b.foliageTick;delete b.treeContact;delete b.recovery;delete b.cupEntry;
     b.sections=options.sections??null;
     b.specialEffect=options.specialEffect??null;
     b.statusEffect=ball.nextEffect??null;delete b.nextEffect;
@@ -53,7 +134,7 @@ export function ballMotion(base){
   function step(b,ground,cup,dt=base.DT,surface=()=>-1,solids,frozen){
     if(b.mode!=='roll' && b.mode!=='air')return;
     const x=b.x,y=b.y,z=b.z,rolling=b.mode==='roll',vx=b.vx,vy=b.vy,vz=b.vz;
-    const priorBounces=b.bounces;
+    const priorBounces=b.bounces,priorPeak=b.peak;
     const priorCarry=b.carry,priorRollout=b.rollout,priorBounceTravel=b.bounceTravel;
     if(b.sections && !rolling && !b.bounces){
       const section=Math.min(b.sections.length-1,Math.floor(b.airTime/b.shapeDuration*b.sections.length));
@@ -69,7 +150,11 @@ export function ballMotion(base){
         b.vx*=brake;b.vz*=brake;b.vy-=11*dt;
       }
     }
-    base.step(b,ground,noCup,dt,(px,pz)=>lieCode(surface(px,pz)));
+    if(rolling && b.shortGreenPutt && lieCode(surface(x,z))===1 && !frozen?.(x,z)){
+      stepShortGreenPutt(b,ground,dt);
+    }else{
+      base.step(b,(px,pz)=>ground(px,pz)+centreCorrection,noCup,dt,(px,pz)=>lieCode(surface(px,pz)));
+    }
     if(frozen && frozen(b.x,b.z) && b.mode!=='penalty'){
       if(!rolling && b.bounces>priorBounces && vy<-.8){
         b.mode='air';b.vy=Math.max(b.vy,-vy*.55);
@@ -88,7 +173,23 @@ export function ballMotion(base){
       b.mode='air';b.vy=Math.max(1.4,Math.abs(vy)*.55);
     }
     if(b.time>60){b.recovery={reason:'simulation-timeout',time:b.time};return;} // Preserve the terminal timeout even when touching a prop.
-    const hit=solids?.({x,y,z},b,ballRadius);
+    foliage.t=Infinity;
+    const hit=solids?.({x,y,z},b,ballRadius,b.specialEffect?undefined:foliage);
+    if(foliage.t<=1 && (!hit || foliage.t<hit.t) && b.mode==='air' && b.bounces===priorBounces){
+      // Resolve the first crossing in time. The slowed ball can miss wood
+      // that its unimpeded sweep would have reached later in this step.
+      const fraction=foliage.t,remaining=(1-fraction)*dt;
+      const tick=Math.floor((b.time-remaining)*60);
+      if(b.foliageTick!==tick){
+        b.x=x+(b.x-x)*fraction;b.y=y+(b.y-y)*fraction;b.z=z+(b.z-z)*fraction;
+        b.time-=remaining;b.airTime-=remaining;b.peak=Math.max(priorPeak,b.y);
+        nativeTreeImpulse(b,vx+(b.vx-vx)*fraction,vy+(b.vy-vy)*fraction,vz+(b.vz-vz)*fraction,
+          foliage.nx,foliage.ny,foliage.nz,true);
+        b.foliageTick=tick;b.foliageHits++;
+        if(remaining>0)step(b,ground,cup,remaining,surface,solids,frozen);
+        return;
+      }
+    }
     if(hit){
       const n=hit.normal,tree=hit.key?.includes('/tree/');
       // Gravity can start a downward sweep from zero velocity. Use the
@@ -98,8 +199,14 @@ export function ballMotion(base){
       const dot=ix*n.x+iy*n.y+iz*n.z;
       if(dot<0){
         b.x=hit.point.x;b.y=hit.point.y;b.z=hit.point.z;
-        b.vx=.64*ix-.94*dot*n.x;b.vz=.64*iz-.94*dot*n.z;
-        b.vy=rolling?0:.64*iy-.94*dot*n.y;
+        // These two CBCOL classes share the same native first-impact
+        // material. Later impacts and specials have separate native states.
+        if(!rolling && !priorBounces && !b.propHits && !b.specialEffect && (hit.material===0x15||hit.material===0x17)){
+          nativeTreeImpulse(b,ix,iy,iz,n.x,n.y,n.z,false);
+        }else{
+          b.vx=.64*ix-.94*dot*n.x;b.vz=.64*iz-.94*dot*n.z;
+          b.vy=rolling?0:.64*iy-.94*dot*n.y;
+        }
         b.mode=rolling?'roll':'air';b.propHits++;b.penalty=false;
         b.rollout=priorRollout+(rolling?Math.hypot(b.x-x,b.z-z):0);
         if(b.bounces!==priorBounces){
@@ -139,10 +246,20 @@ export function ballMotion(base){
     if(side>=cupRadius)return;
     const half=Math.sqrt(cupRadius**2-side**2);
     if(along-half>length || along+half<0)return;
+    // A bridge or platform above the pin can share its plan coordinates.
+    // The receiving support must meet the cup before its opening can capture.
+    const floor=ground(cup.x,cup.z);
+    if(!Number.isFinite(floor) || Number.isFinite(cup.y) && Math.abs(floor-cup.y)>ballRadius)return;
     // A centred ball spends longer unsupported than a grazing ball. Estimate
     // whether it drops a radius before reaching the opposite side of the mouth.
-    if(2*half>=Math.hypot(vx,vz)*Math.sqrt(2*ballRadius/9.81)){
-      b.x=cup.x;b.z=cup.z;b.y=ground(cup.x,cup.z)+ballRadius;b.mode='holed';b.vx=b.vy=b.vz=0;
+    // Once inside, only the remaining chord is available. Reusing its full
+    // length on later ticks could capture a fast miss at the opposite edge.
+    const remainingMouth=Math.min(2*half,Math.max(0,along+half));
+    if(remainingMouth>=Math.hypot(vx,vz)*Math.sqrt(2*ballRadius/9.81)){
+      const entry=Math.max(0,along-half);
+      b.cupEntry={x:x+ux*entry,y:floor+ballRadius,z:z+uz*entry,ux,uz,slopeX:cup.slopeX??0,slopeZ:cup.slopeZ??0,
+        speed:Math.hypot(vx,vz),cupX:cup.x,cupZ:cup.z};
+      b.x=cup.x;b.z=cup.z;b.y=floor+ballRadius;b.mode='holed';b.vx=b.vy=b.vz=0;
     }
   }
   function deflectPartner(ball,other,landed,heading){
@@ -173,5 +290,5 @@ export function waterSurface(water,size,x,z,gridHeight){
 }
 
 export function waterPenalty(ball,waterY,floor){
- return Number.isFinite(waterY) && ball.y<=waterY+.022 && waterY>floor+.025;
+ return Number.isFinite(waterY) && ball.y<=waterY+ballRadius && waterY>floor+.025;
 }
