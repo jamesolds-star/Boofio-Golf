@@ -95,7 +95,7 @@ function back(){eventSound('cancel');switch(state){
  case 'loading':case 'result':break;case 'opening':go('title');break;case 'title':break;case 'main':go('title');break;
  case 'characters':go(setup.players.length===1?'setup':'assignment');break;
  case 'equipment':if(slot){slot=0;go('equipment');}else{beginCharacters();}break;
- case 'closeRoom':go('online');break;case 'online':go('setup');break;case 'lobby':leaveRoom();go('online');break;case 'courses':slot=setup.players.length-1;go('equipment');break;
+ case 'closeRoom':go('lobby');break;case 'online':leaveRoom();go('setup');break;case 'lobby':leaveRoom();go('setup');break;case 'courses':slot=setup.players.length-1;go('equipment');break;
  case 'rules':go('courses');break;case 'assignment':go('setup');break;
  case 'pause':api.resume();go('play');break;case 'padCentre':binding=null;go(centreOrigin);break;case 'settings':case 'scorecard':case 'controls':go(origin);break;
  case 'pauseRules':case 'confirm':go('pause');break;case 'intro':api.skip();break;
@@ -137,22 +137,32 @@ function localGame(solo){
 views.setup=()=>{header('Play Golf');
  button('Single Player',()=>localGame(true),'Stroke play');
  button('Local Golf',()=>localGame(false),'Two players · shared screen');
- button('Online Golf',()=>go('online'),'Private room · two screens');footer();
+ button('Online Golf',()=>{go('online');if(hosted)void identify();},'Private room · two screens');footer();
 };
 let launchedEpoch=null;
 views.online=()=>{header('Online Golf','Bonny Greens · Stroke play');
  if(!hosted){note('Private rooms are available on the online release.');button('Open online game',()=>location.assign('https://boofio-golf.jamesolds-279.workers.dev/'));footer();return;}
- note('Private rooms are being prepared. Single Player is available.');
+ if(online.message)note(online.message);
+ if(online.role){const host=online.role==='host';
+  const claim=button(host?'Create or open room':'Join',host?createRoom:joinRoom);
+  claim.disabled=online.busy;
+ }
  button('Single Player',()=>localGame(true));footer();};
-views.closeRoom=()=>{header('Close private room?');note('Both players will leave this round.');button('Keep room',()=>go('online'));button('Close room',()=>closeRoom().then(()=>go('online')).catch(showError));};
+views.closeRoom=()=>{header('Close private room?');note('Both players will leave this round.');button('Keep room',()=>go('lobby'));button('Close room',()=>closeRoom().then(()=>go('setup')).catch(showError));};
 views.lobby=()=>{const m=online.state;header('Private room','Bonny Greens · Hole 1 · Specials off');
  note(online.message);if(m){note('Player '+(m.seat+1)+' · '+(m.ready[m.seat]?'Ready':'Choose a golfer'));
  for(const id of ['mario','luigi']){const b=button('Ready as '+roster[id],()=>sendRoom('ready',{golfer:id}),'Standard Club Set',portrait(id));b.disabled=m.ready[m.seat]||m.ready[1-m.seat]&&m.golfers[1-m.seat]===id;}
- }button('Sign out',()=>signOut().catch(showError));footer();};
+ }if(online.role==='host')button('Close room',()=>go('closeRoom'));
+ button('Leave seat',()=>signOut().then(()=>go('setup')).catch(showError));footer();};
 const networkLabel=el('output','','networkStatus');networkLabel.hidden=true;document.body.append(networkLabel);
+online.addEventListener('ended',()=>{
+ launchedEpoch=null;networkLabel.hidden=true;
+ if(['play','loading','intro','pause','confirm','result'].includes(state)){api.leave();stopCourseAudio();menuMusic(true);}
+ go('online');
+});
 online.addEventListener('change',()=>{
  const m=online.state;
- if(m?.round&&launchedEpoch!==m.epoch){launchedEpoch=m.epoch;Object.assign(setup,{course:'course01',holes:1,start:1,tee:0,pin:0,format:'stroke',specialShots:false,wind:0,players:[...m.golfers],bags:[...m.golfers]});void launch();return;}
+ if(online.id&&['online','lobby','result','play','pause'].includes(state)&&m?.round&&launchedEpoch!==m.epoch){launchedEpoch=m.epoch;Object.assign(setup,{course:'course01',holes:1,start:1,tee:0,pin:0,format:'stroke',specialShots:false,wind:0,players:[...m.golfers],bags:[...m.golfers]});void launch();return;}
  if(state==='lobby'||state==='online'&&online.id)go('lobby',focus);
  else if(state==='online')go('online',focus);
  networkLabel.hidden=!m?.round;networkLabel.textContent=m?.round?(m.disputed||!m.online.every(Boolean)||!online.connected?online.message:m.round.phase==='complete'?'Round complete':(m.round.active===m.seat?'Your turn':'Watching '+roster[m.golfers[m.round.active]])):'';
