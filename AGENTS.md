@@ -9,6 +9,8 @@ Read `docs/codex/CONTINUE.md` and `docs/codex/STATE.md` before continuing. The f
 <!-- BEGIN BOOFIO CONTINUING WORK -->
 ## Goal and priorities
 
+The current owner-directed campaign is `docs/codex/MILESTONE_19.md`. Read it in full and execute its enlarged scope, with the shot meter, HUD and native round-setup presentation first. It supersedes the initial M18-derived short queue; retain the protected public-solo baseline and the operating rules below.
+
 Build a faithful browser recreation of **Mario Golf: Super Rush v4.0.0**, using the owner's existing original-game reference, extracted assets, tools and recordings. Treat fidelity as observable behaviour and presentation that must be compared, not a label earned by passing internal tests.
 
 Preserve the delivered public game at `https://boofio-golf.jamesolds-279.workers.dev/`. Public Single Player is the first protected capability: one golfer, one ball, all six existing courses and all 21 existing selection entries, with no password, room, second controller or multiplayer connection. Preserve existing working local and online play while improving it.

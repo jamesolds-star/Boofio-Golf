@@ -34,27 +34,29 @@ The known-good independently deployed **public solo** rollback is release commit
 
 **Installation action:** locate the existing active behaviour matrix and known-issues file, then replace this paragraph with their actual paths. Reconcile the following initial queue with existing row IDs; do not create a second independent defect tracker. Update this file to show only the current priority links, active experiment and release/resume state.
 
-### Initial order
+### Current requested campaign: Milestone 19
 
-**0. Establish a usable measurement environment.** Check current disk, memory and owned browser/emulator processes. Identify disposable task caches without deleting originals, reference recordings, evidence or user files. Use one controlled foreground browser for timing. If capacity prevents valid testing, continue source analysis and save a specific capacity blocker rather than retrying heavy campaigns into failure.
+The owner has expanded and reprioritised the next run. Read [MILESTONE_19.md](MILESTONE_19.md) in full. Its scope supersedes the earlier scorecard/loading-first short queue. This is a directive and planning update; it does not claim any M19 game implementation or deployment has occurred.
 
-**1. Reproduce the scorecard's faint presentation and correct verified UI-unit defects.** The supplied final-round `scorecard.webp` has exceptionally faint title, scores and controls. The 72.93-second `public-entry.mp4` also shows a faint one-hole card at 64.4/64.6 s, then a rematch loading screen by 64.8 s. Hold a fresh scorecard several seconds after its transition, after both a normal hole and a full round, before assigning a cause. Compare settled panes/text/focus with the original. Inspect alpha, native material/vertex colours, animation state, compositing and overlay ownership as hypotheses. Do not blindly reveal the hidden semantic table: the release's native scorecard intentionally draws a canvas above it.
+Reconcile each package below with the existing authoritative backlog and retain its real IDs. All packages are required by the owner:
 
-The supplied video directly shows `Elevation +5 u` near 24 s and `145 u` / `72 u` near 51 s alongside a `yd` distance display. Audit player-facing distance/elevation formatting and verify the original's intended units and conversion. Correct presentation consistently across setup, flyover, clubs, meter, rangefinder, putts, HUD and score screens. Do not rename raw physics units or change simulation distances to hide a display issue. Search the final current build first: the short clip belongs to Delivery A, whereas the final 18-hole evidence belongs to Delivery B.
+| Order | Current work |
+| --- | --- |
+| First | Package A: shot-meter geometry/lie curvature, intended versus duplicated layers, alpha/animation/effects, measured flag-marker placement, shaping, wind, HUD and original Nice Shot typography. |
+| First, connected | Package B: original round-setup controls and presentation, real holes/wind/Special Shot settings, pause/settings and readable native scorecard. |
+| Next | Package C: tree-family coverage, canopy passage/snags, solid wood contact, independent visibility fading and reliable recovery. |
+| Next | Package D: organic wind-driven trees/flowers, weather intensity and properly animated course NPCs. |
+| Next | Package E: original surface grip/skid/roll/bounce, slope/ground contact, native ball/cup dimensions and measured capture allowances. |
+| Integrated throughout | Package F: lighting, shadows, native sand/terrain detail, texture sampling/compression and smooth atmospheric depth. |
+| Integrated throughout | Package G: hosted loading, existing shaping/ready stalls, resource lifecycle and frozen-candidate timing. |
 
-**2. Reduce actual hosted time to play.** Profile one frozen build through request discovery/queuing, connection/TTFB/transfer, decompression, texture/model decode, scene creation, shader/GPU preparation and normal presentation. Compare cold/repeat and hosted/loopback using matched conditions. The earlier loopback and final production cohorts are useful clues, not a controlled proof of one bottleneck.
+The flag-marker/green-boundary relationship and ordinary-canopy resistance law require original-game measurements. The original slope-responsive gauge is supported by Nintendo's guidance; its exact geometry and formula still need calibration. Preserve those distinctions while implementing the owner's requested outcomes.
 
-Load only assets needed for the selected solo course, golfer, equipment and current route before first play; verify where this is already done. Choose compression, cache/header changes, conversion, preload or lifecycle work from measured costs. Preserve alpha-edge RGB, colour space, animation/material bindings, geometry/collision accuracy and visual detail. Smaller downloads alone are not success if decode, GPU memory or first draw becomes worse. The low final repeat transfer suggests that repeated bulk downloads are not established as the current solo warm-path cause. Keep the normal flyover in the first-control metric; an explicit Skip action is a separate measurement.
-
-**3. Resolve the remaining real-play stalls.** Reproduce Mario shaping and Luigi ready on the final source, separating CPU work, GPU work, allocations/collection, asset/shader preparation and environmental contention. Use existing timing tools before adding more. A single captured trace can identify a hypothesis; promotion of a claimed pacing fix needs all planned uncaptured trials on the frozen candidate. Preserve native resolution and fidelity.
-
-**4. Continue the existing original-game parity backlog.** Prioritise Mario and Luigi normal-speed tee-to-cup play, input timing, camera transitions, putting and ground/cup contact, then widen coverage. Revisit unresolved putting-grid boundaries/marker motion, tree-family coverage/canopy response, eye/expression animation and equipment against the existing original evidence and matrix. Inspect menus, pause/settings, minimap, HUD fonts/layout/alpha, gradients, wind and shot-shaping indicators, trail, terrain joins, lighting and shadows through matched fixtures. Existing tests and recovered assets are starting evidence, not a declaration that these areas match perfectly. Do not invent exact tree resistance or grid rules from earlier player hypotheses.
-
-**5. Complete the physical two-home check when the people/devices are available.** Normal public URL, owner Create/open, friend Join from `159.196.107.59`, distinct golfers, Ready, one legal hole, guest refresh/reconnect, next shot and rematch. A changed network address affects online admission only. This check must not block unrelated fixes or public solo.
+Retain the concrete M18 evidence: the faint scorecard in the still and short recording, player-facing `u` labels, slow cold/repeat startup, and final 50.0 ms whole-hole stalls. They are incorporated into M19 rather than discarded. The normal two-home physical-controller check remains open while other work proceeds.
 
 ## Next action and evidence pointers
 
-Initial next action: install/reconcile the guidance in the full checkout, confirm the actual source/release/environment, then reproduce a settled scorecard and trace current unit formatting. In parallel, a source-only review may map the hosted startup critical path; do not run competing heavy measurements.
+Initial next action: install/reconcile all four guidance files in the full checkout, confirm the actual source/release/environment, then capture the original shot-meter sequence and round-setup journey and reproduce their current mismatches. Start Package A and the connected Package B work. Source-only tree/material/loading investigations may run independently; do not run competing heavy measurements. Save active evidence, hypotheses and exact next commands here as implementation begins.
 
 Useful original local evidence locations recorded in M18:
 
