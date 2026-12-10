@@ -32,6 +32,8 @@ For each discrepancy, preserve a small original fixture and matched browser fixt
 5. **Verify and checkpoint.** Run the relevant functional/regression checks, record the outcome, commit a reviewable improvement and update the authoritative backlog/state. Clearly distinguish implemented, verified, reference-matched, release-eligible and deployed.
 6. **Continue.** Choose the next highest-value unblocked issue. Do not stop because a package or checkpoint is finished. After several experiments with no new information, change the diagnostic approach, save what was ruled out, or work on another item; do not accumulate speculative changes or rerun the same test for a lucky pass.
 
+When the agreed in-scope backlog meets its acceptance criteria and the applicable release checks pass, report the validated coverage and remaining uncertainties and finish that goal. Do not invent new features or expand the scope merely to keep running; do not describe finite coverage as universal perfection.
+
 A genuinely blocked physical two-home check stays open while rendering, loading, normal-speed play and original comparisons continue. Actual controller testing cannot be replaced by injecting an IP address or using a virtual pad.
 
 ## 4. Use verification proportional to the change
@@ -59,6 +61,8 @@ Native 1080p remains a separately reported longer-term quality target. Do not in
 ## 5. Release useful improvements without losing public solo
 
 Continue the authorised source-export, incremental R2 verification and GitHub/Cloudflare workflow documented in the current `DEPLOYMENT.md`. Confirm the target Worker/environment, exact staged bytes, relevant automated checks and rollback before promotion. Update the full project's sources so the next export retains each fix.
+
+Before each maintenance promotion, record the mandatory checks for that change and the specific measured baseline failures that remain accepted debt.
 
 The M18 policy deliberately allowed working public solo to ship with explicitly measured performance debt. Preserve that functional-first policy for a bounded maintenance fix only when its own acceptance checks pass and matched measurements show no material regression in the retained baseline. This is not permission to waive new failures or claim stable 60 FPS. Record any retained miss explicitly. A claim that a performance target is fixed requires that target's complete frozen-candidate cohort to pass. Sustained lag, crashes, loading failures, new memory growth, broken solo or broken session/turn integrity block promotion.
 
