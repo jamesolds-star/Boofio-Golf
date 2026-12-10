@@ -1,27 +1,28 @@
 # Boofio Golf — continuation state
 
-Baseline reviewed: **10 December 2026, Australia/Sydney**. These are recorded M18 facts, not an instruction to reset newer work.
+Updated: **11 December 2026, Australia/Sydney**. The M18 results below are retained as historical evidence, not as the current release state.
 
 ## Current release
 
-| Identity | M18 Delivery B baseline |
+| Identity | M19 interim production release |
 | --- | --- |
 | Public URL | https://boofio-golf.jamesolds-279.workers.dev/ |
 | Full development checkout | `/Users/olds/Developer/Boofio-Golf` |
-| Reported development checkpoint | `c2b1d57` |
+| M19 source starting checkpoint | `555a269` on `codex/milestone19-continuous-fidelity` |
+| Full development M19 checkpoint | `8151192` on `codex/milestone19-continuous-fidelity` |
 | Independent release repository | `jamesolds-star/Boofio-Golf` |
-| Release commit | `336fb3e325e296660f1240656dfcdc9d24d9a9d6` |
-| Release Git tree | `1fd5692d14cf1baee1d7e7c8c9ffb2a3b36a7de9` |
-| Public app ID | `18a5137ad7a8b65054f14cfe` |
-| Asset manifest | `222b08e3173f5794bf153e0023be5270a4ac45723a49f553309b11075a94df36` |
-| Reported Worker version | `ec13740c-0ec0-4ded-b065-82c361377819`, 100% traffic |
-| Source evidence | Full project's `research/milestone18-results.md`; release repository's `DEPLOYMENT.md` |
+| Release commit / tree | `afb753ef86e8363743d4808eda17ced3d8b144ef` / `3547d664e6f5312fd9fd3bf52c8d841bf69d68af` |
+| Worker build | `eccbd092-2179-4c5a-b870-f85ab2eb6991`, success |
+| Production deployment / Worker version | `27119de5-619b-4c33-b5f8-2fdf55e929a4` / `a53323fb-be3f-411d-b8ca-b66ebb18ab23`, 100% traffic |
+| Public app ID | `820400a521fe6acee9d301e2` |
+| Asset manifest | `3262608e3844327f56a13a506fbefb29453251b55f4b5ae53153e7afbd070639` |
+| Source evidence | `research/milestone19-results.md`; release repository `DEPLOYMENT.md` |
 
-The review independently read the private GitHub release commit/tree and public `/api/release`; the returned app/manifest IDs matched the report. It also inspected the supplied recording and scorecard. It did not rerun the Mac's entire acceptance campaign or play across the two homes. Preserve that distinction.
+The release build and seven Worker tests passed. On production, a fresh browser completed one Mario golfer's full 18-hole round, rematched hole 1 and made a normal-speed keyboard shot. Diagnostics recorded zero browser errors and zero missing resources. The production delivery harness passed 96 checks; all 1,208 R2 manifest objects were verified. One first-play sample took 22.688 s and transferred 163.97 MB: the sample is below the cold-transfer limit but above the 12 s control target. No M19 frame-pacing cohort or repeat-start profile has run. M19 remains incomplete.
 
-The known-good independently deployed **public solo** rollback is release commit `11cafb3ca2cc3502e9e7398f5d09a16ff4380037`, Worker `c06fec7b-731c-41ef-a523-3675d5d6ca99`, app `4fbe270033f3af3f98c1fcc0`, with the same manifest. Recheck the current `DEPLOYMENT.md` before using it.
+The known-good M18 public-solo rollback remains release commit `11cafb3ca2cc3502e9e7398f5d09a16ff4380037`, Worker `c06fec7b-731c-41ef-a523-3675d5d6ca99`, app `4fbe270033f3af3f98c1fcc0`. Its R2 objects were preserved.
 
-## What the report establishes
+## Historical M18 release evidence
 
 - Public solo is deployed with six courses and 21 selection entries. A fresh production browser completed an 18-hole Bonny round in 51 strokes, a rematch hole and a subsequent normal keyboard drive. The long functional campaign used accelerated legal replay, which is progression/scoring evidence rather than a complete normal-speed controller campaign.
 - Each other course completed a staged solo hole. Mario, Luigi and Shy Guy completed holes; all 21 selection previews rendered. Full gameplay/equipment/expression coverage for every golfer has not thereby been established.
@@ -32,11 +33,11 @@ The known-good independently deployed **public solo** rollback is release commit
 
 ## Authoritative backlog and active work
 
-The active behaviour matrix is `research/Super_Rush_Research_Pack/behaviour_matrix.tsv`. The M15 crosswalk and M16 status table remain historical. `KNOWN_ISSUES.md` records limitations. The full checkout began M19 at `214e313` with the owner's three untracked handoff files preserved.
+The active behaviour matrix is `research/Super_Rush_Research_Pack/behaviour_matrix.tsv`. The M15 crosswalk and M16 status table remain historical. `KNOWN_ISSUES.md` records limitations. M19 began from `555a269`; the owner's three untracked handoff files remain preserved and outside release commits.
 
 ### Current requested campaign: Milestone 19
 
-The owner has expanded and reprioritised the next run. Read [MILESTONE_19.md](MILESTONE_19.md) in full. Its scope supersedes the earlier scorecard/loading-first short queue. This is a directive and planning update; it does not claim any M19 game implementation or deployment has occurred.
+The owner expanded and reprioritised this run. Read [MILESTONE_19.md](MILESTONE_19.md) in full. Its scope supersedes the earlier scorecard/loading-first short queue. An interim candidate is deployed, but that release does not satisfy the remaining M19 acceptance work.
 
 Reconcile each package below with the existing authoritative backlog and retain its real IDs. All packages are required by the owner:
 
@@ -56,7 +57,9 @@ Retain the concrete M18 evidence: the faint scorecard in the still and short rec
 
 ## Next action and evidence pointers
 
-Initial next action: install/reconcile all four guidance files in the full checkout, confirm the actual source/release/environment, then capture the original shot-meter sequence and round-setup journey and reproduce their current mismatches. Start Package A and the connected Package B work. Source-only tree/material/loading investigations may run independently; do not run competing heavy measurements. Save active evidence, hypotheses and exact next commands here as implementation begins.
+Current source candidate at development commit `109559e`: Package B changes the setup default to Standard, uses the native active start-hole marker and renders a flat warm course-map background. The Chrome/controller fixture passed at three viewports, with measured Bonny/Dunes map residuals of 10.302/7.307 mean absolute RGB. A fresh Standard-tee route then completed all 18 Bonny holes, rematch and a normal keyboard meter shot on the staged loopback Worker. The full round used accelerated legal replay. Exact full original option cycling is still pending. Evidence: `research/milestone19-results.md#package-b-setup-correction-candidate`, `reports/milestone19/setup/revised-05/` and `reports/milestone19/public-solo-standard-18-01/`. The current public production release has not changed yet.
+
+Next action: export the reviewed source through `python3 -B tools/public_solo_export.py`, build and run the prescribed Worker tests on pinned Node 22.22.0, verify solo functionality and assets, then promote the incremental M19 candidate while retaining the M18 rollback. After hosted verification, continue Package A by inspecting the held-out sidehill residuals (5.2, 7.96 and 15.33 px) and the 8 px green-boundary offset against the original held-out frames; correct the meter source, then rerun `node tests/meter_fidelity.mjs` and `python3 -B tools/meter_compare.py` in fresh M19 evidence directories. M19 performance, vegetation/weather, course-wide tree, surface and physical two-home checks remain open; none blocks those tasks.
 
 Useful original local evidence locations recorded in M18:
 

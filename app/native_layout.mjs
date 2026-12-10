@@ -575,8 +575,10 @@ export function ruleSelector(page,options,tee,setup,startRound){
   const cells={},states=[];
   for(let n=1;n<=18;n++){
    const status=n>=setup.start&&n<setup.start+setup.holes?'on':'off';
+   // The native map only defines the on/off states. The start hole is part of
+   // the selected round range, so give it the recovered on state as well.
    states.push(['h'+n+'_'+status]);
-   cells['prt_hole_'+n]=[{t_number:{text:String(n),cellScale:.80}},[[n===setup.start?'start_hole':status]]];
+   cells['prt_hole_'+n]=[{t_number:{text:String(n),cellScale:.80}},[[status]]];
   }
   const ctx=map.getContext('2d');ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,map.width,map.height);
   ctx.translate(map.width/2,map.height/2);paintScene(ctx,part,{},states,cells);
@@ -603,7 +605,10 @@ export function ruleSelector(page,options,tee,setup,startRound){
   const alpha=transition.tracks.find(([pane,kind])=>pane==='prt_btnGuide'&&kind==='FLVC');
   const opacity=String(Math.min(1,Math.max(0,trackValue(alpha[4],motion[1],alpha[3])/255)));
   for(const guide of guides)if(guide.style.opacity!==opacity)guide.style.opacity=opacity;
-  paintScene(ctx,'m_course_setting',{p_random:{visible:false},p_map_bg:{scalarRamp:true,repeatDegrees:0},[part]:{visible:true,image:map}},[motion],{
+  // p_map_bg is authored with an ^r roughness sampler. The original screen
+  // renders it as a softly lit warm surface; mapping roughness to visible
+  // luminance incorrectly paints repeated emblems over the course map.
+  paintScene(ctx,'m_course_setting',{p_random:{visible:false},p_map_bg:{plate:'#fffef0'},[part]:{visible:true,image:map}},[motion],{
    prt_rule_base:[{t_lv:{text:options.textContent==='Round rules'?'More rules':'Rule Details',cellScale:.76},
     p_grd:{src:'/shell/rule-shadow.png'},p_patt_check:{src:'/shell/rule-check.png',repeatDegrees:0}},[['btn_select_'+choices.length],['base_open',elapsed]],parts]
   });

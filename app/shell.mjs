@@ -17,7 +17,7 @@ if(production){
  promoStill.src='/shell/promo-title.png';video.before(promoStill);
  promoStill.decode().then(()=>{stillReady=true;if(state==='title')video.hidden=true;}).catch(()=>{});
 }
-export const setup={players:['mario','luigi'],bags:['mario','luigi'],course:'course01',format:'stroke',holes:3,start:1,tee:0,pin:0,wind:0,specialShots:true,headerUnit:'yd'};
+export const setup={players:['mario','luigi'],bags:['mario','luigi'],course:'course01',format:'stroke',holes:3,start:1,tee:1,pin:0,wind:0,specialShots:true,headerUnit:'yd'};
 const courseIds=['course01','course02','course03','course04','course05','course08'];
 const names=['Bonny Greens','Ridgerock Lake','Balmy Dunes','Wildweather Woods','Bowser Highlands','All-Star Summit'];
 const cname=id=>names[courseIds.indexOf(id)]||id;
