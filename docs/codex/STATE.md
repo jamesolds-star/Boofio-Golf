@@ -13,13 +13,13 @@ Research/handoff prepared **11 December 2026, Australia/Sydney**. This file reco
 | Commit description | Publish M19 round-setup fidelity corrections |
 | Latest export tree | `08d09f326d80ef472814851a2cb961c4d05129ff` |
 | Earlier source-audit commit | `afb753ef86e8363743d4808eda17ced3d8b144ef` |
-| Public `/api/release` app ID | `820400a521fe6acee9d301e2` |
-| New setup candidate app ID in DEPLOYMENT.md | `e57a791e35c68d06d7857593` — deployment must be independently reconciled |
+| Public `/api/release` app ID, final independent read | `e57a791e35c68d06d7857593` |
+| Earlier interim app ID, observed during research | `820400a521fe6acee9d301e2` |
 | Public asset manifest | `3262608e3844327f56a13a506fbefb29453251b55f4b5ae53153e7afbd070639` |
 | Renderer dependency observed | Three.js 0.170.0; WebGLRenderer with onBeforeCompile hooks and ShaderMaterial |
 | Evidence reviewed here | GitHub main source/configuration and DEPLOYMENT.md; public release endpoint; nine supplied original-game stills; primary external source research |
 
-The full M19 results are recorded as a local project file in DEPLOYMENT.md, not exported in the release repository. Inspect that local report when continuing. This handoff did not run the Mac's game, emulator, performance suite or physical controllers. At the last independent endpoint read, production still returned app 820400a521fe6acee9d301e2 while the newest repository commit described candidate e57a791e35c68d06d7857593. Do not equate a committed deployment description with observed production; recheck the live endpoint and Cloudflare build before continuing.
+The full M19 results are recorded as a local project file in DEPLOYMENT.md, not exported in the release repository. Inspect that local report when continuing. This handoff did not run the Mac's game, emulator, performance suite or physical controllers. During research, production first returned app 820400a521fe6acee9d301e2; the final independent endpoint read returned e57a791e35c68d06d7857593 with the unchanged manifest, matching the newest setup release record. This verifies served IDs, not a rerun of the gameplay or performance claims. Recheck live release and source before implementation.
 
 The older docs-only `codex/continuous-fidelity` branch was still at `01158ecad48a825d0b98d1fb280e42625c0b0fbf` during research. The new handoff is based on the newest observed main commit above. Do not roll runtime files back to the old documentation branch.
 
