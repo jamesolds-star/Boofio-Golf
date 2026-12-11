@@ -100,6 +100,7 @@ export function batchScenery(source, placements, world, order, radians, cellSize
     for(const material of [mesh.material].flat())if(material.map)material.map.anisotropy=8;
     for(const indices of cells.values()){
       const batch=new T.InstancedMesh(geometry,mesh.material,indices.length);
+      if(mesh.morphTargetInfluences)batch.morphTargetInfluences=mesh.morphTargetInfluences;
       batch.castShadow=batch.receiveShadow=true;world.add(batch);
       registerNpcStep(world,batch,mesh.userData.npcStep);
       batches.push({batch,local:mesh.matrixWorld.clone(),indices});
@@ -258,7 +259,7 @@ export function cameraObstacles(){
 }
 
 // Bonny uses gallery locators around the tents, including local offsets beneath
-// the placed group. The NPCs use one baked frame of their own wait_gallery clip.
+// the placed group. The native renderer advances one relaxed idle per character type.
 export async function loadBonnyGallery(loader, world, config, tee, pin, ground, order, radians){
   const response=await fetch('/gallery/locators.json');
   if(!response.ok)throw Error('Missing audience locator table');
@@ -277,16 +278,42 @@ export async function loadBonnyGallery(loader, world, config, tee, pin, ground, 
         point.fromArray(local).applyMatrix4(source.matrix);
         const y=ground(point.x,point.z,point.y);
         if(!Number.isFinite(y))continue;
-        // Keep the native heading, including instances exported as X/Z half turns.
-        points[(j+index)%3].push({...instance,position:[point.x,y,point.z]});
+        points[(j+index)%3].push({position:[point.x,y,point.z],scale:instance.scale,rotation_degrees:[0,0,0]});
       }
     }
   }
-  await Promise.all(['heyho-0','nokonoko-0','heyho-1'].map(async(name,i)=>{
+  const spectators=points.flat();
+  function faceGolfer(x,z){
+    for(const spectator of spectators){
+      const [sx,,sz]=spectator.position;
+      spectator.rotation_degrees[1]=Math.atan2(x-sx,z-sz);
+    }
+  }
+  let targetX=tee[0],targetZ=tee[2];
+  faceGolfer(targetX,targetZ);
+  const mixers=[];
+  const batches=await Promise.all(['heyho-0','nokonoko-0','heyho-1'].map(async(name,i)=>{
     if(!points[i].length)return;
     const asset=await loader.loadAsync('/gallery/'+name+'.glb');
+    const idle=asset.animations?.find(clip=>clip.name==='wait_relax');
+    if(idle){
+      const mixer=new T.AnimationMixer(asset.scene);
+      mixer.clipAction(idle).play();
+      // The original starts each loaded kind at a different phase.
+      mixer.setTime(idle.duration*i/points.length);
+      mixers.push(mixer);
+    }
     // Bound each gallery around its adjoining tee tents. A single loose sphere
     // submitted both banks of spectators even when the camera faced away.
-    batchScenery(asset.scene,points[i],world,order,radians,32);
+    return batchScenery(asset.scene,points[i],world,'XYZ',true,32);
   }));
+  world.userData.advanceGallery=dt=>{for(const mixer of mixers)mixer.update(dt);};
+  // v4 turns each spectator's local +Z towards the active golfer. The placed
+  // group's rotation is already included in the locator's world position.
+  world.userData.faceGallery=({x,z})=>{
+    if(x===targetX && z===targetZ)return;
+    targetX=x;targetZ=z;
+    faceGolfer(x,z);
+    for(const rotate of batches)rotate?.('XYZ',true);
+  };
 }

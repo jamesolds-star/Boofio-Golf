@@ -1,36 +1,50 @@
 #panel :focus-visible {outline:3px solid #ffd24e; outline-offset:2px}
 #activePortrait:not([hidden]) {display:block;width:52px;height:52px;object-fit:contain}
-#clubList button {display:flex;align-items:center;gap:.3em}
+#clubList button {display:flex;align-items:center;gap:.3em;color:white;border-color:rgba(255,255,255,.28);background-color:rgba(22,34,51,.22);background-image:linear-gradient(90deg,rgba(255,255,255,.12),rgba(7,13,24,.26))}
 #clubList img {width:1.35em;height:1.35em;object-fit:contain}
 .controller-active #play .actions,.controller-active #play .topright,.controller-active #play .wind {display:none}
-.controller-active #clubSidebar {right:0;top:31%;height:60%;width:9.5vw}
+.controller-active #clubSidebar {right:0;top:calc(50% - min(11.81cqw,21cqh));height:min(35.44cqw,63cqh);width:clamp(70px,6.7cqw,128px)}
 .controller-active #clubList button {min-height:0;line-height:1.05}
-.controller-active .gaugeVisual {right:13%;top:19%;height:75%}
-#play .gaugeVisual {left:calc(50% + min(23.5vw,41.7778vh));right:auto;top:calc(50% - min(21.9375vw,39vh));height:min(47.25vw,84vh);width:min(15vw,26.6667vh);filter:none}
+#play .gaugeVisual {left:calc(50% + min(23.5cqw,41.7778cqh));right:auto;top:calc(50% - min(21.9375cqw,39cqh));height:min(47.25cqw,84cqh);width:min(15cqw,26.6667cqh);filter:none}
 #shotGauge {width:100%;height:100%;display:block}
-#play .holeHUD {width:8.9vw}
-#play .activeHUD {width:20.4vw}
-#play .minimap-wrap {width:26vh;top:16%}
-#play #clubSidebar {right:0;top:31%;height:60%;width:11vw}
+#play .holeHUD {width:8.9cqw}
+#play .activeHUD {width:20.4cqw}
+#play .minimap-wrap {width:26cqh;top:16%}
+#play #clubSidebar {right:0;top:calc(50% - min(11.81cqw,21cqh));height:min(35.44cqw,63cqh);width:clamp(70px,6.7cqw,128px)}
+#play .holeHUD label {display:flex;align-items:center;gap:.2em}
+#windDirectionIcon {width:.72em;height:1.05em;object-fit:contain;flex:none}
+#windDirectionIcon[hidden] {display:none}
+#clubList button {font-size:clamp(9px,.95cqw,18px)}
 #clubList button:not(.selected) {margin-left:36%;padding-left:9%;font-style:italic}
 #clubList button:not(.selected) img {display:none}
-#clubList button.selected {position:relative;display:block;flex:2;text-align:left;padding:0 0 0 12%;color:white;background:linear-gradient(#1c1734 0 49%,white 50%);box-shadow:none}
+#clubList button.selected {position:relative;display:block;flex:2;text-align:left;padding:0 0 0 12%;color:white;background-color:transparent;background-image:linear-gradient(90deg,rgba(255,255,255,.12),rgba(7,13,24,.26)),linear-gradient(#1c1734 0 49%,white 50%);box-shadow:none}
 #clubList button.selected img {position:absolute;bottom:0;left:14%;height:46%;width:20%}
 #clubList button.selected::after {content:attr(data-range);display:block;color:#333;font-size:.9em;line-height:1.1;text-align:right;padding-right:8%}
 .controller-active #clubSidebar .clubSelected {display:none}
 #pinDirection {position:absolute;top:.6%;transform:translateX(-25%);pointer-events:none}
 #pinDirection[hidden] {display:none}
 
-#shotTravel {position:absolute;bottom:7%;left:50%;width:13%;transform:translateX(-50%);text-align:center;font:700 2.05vh/1.05 Logona,sans-serif;color:#ffe068;text-shadow:-1px 0 #211507,0 1px #211507,1px 0 #211507,0 -1px #211507;pointer-events:none}
-#shotTravel i {position:relative;display:block;height:1.3vh;border-bottom:2px solid #fff}
+#shotTravel {position:absolute;bottom:7%;left:50%;width:13%;transform:translateX(-50%);text-align:center;font:700 2.05cqh/1.05 Logona,sans-serif;color:#ffe068;text-shadow:-1px 0 #211507,0 1px #211507,1px 0 #211507,0 -1px #211507;pointer-events:none}
+#shotTravel i {position:relative;display:block;height:1.3cqh;border-bottom:2px solid #fff}
 #shotTravel i::after {content:'';position:absolute;inset:0;background:#ffb228;clip-path:polygon(0 100%,36% 3%,60% 0,82% 25%,100% 100%);transform-origin:left bottom;transform:scaleX(var(--distance))}
 #panel {background:linear-gradient(155deg,#143d39,#102323 75%);border-radius:12px;border-top:4px solid #a4ce67}
-#coursePreview {width:100%;height:clamp(64px,16vh,144px);object-fit:cover;border-radius:6px;display:block}
+#coursePreview {width:100%;height:clamp(64px,16cqh,144px);object-fit:cover;border-radius:6px;display:block}
 #panel label:focus-within {color:#ffe57a}
 #panel .primary {background:#c5eb80;color:#132d24;font-weight:750}
 #play #message:not(:empty) {font-style:italic;font-weight:850;text-shadow:0 2px 2px #162319,0 0 5px #162319}
-#shotMode {position:absolute;bottom:2%;left:72%;color:#fff;font:italic 700 clamp(10px,1.9vh,18px) sans-serif;text-shadow:0 1px 3px #111,1px 0 2px #111;pointer-events:none}
-#play #message.cupResult{font-family:Logona,sans-serif;font-size:clamp(34px,8.4vh,92px);color:#fff3b7;letter-spacing:.025em;text-shadow:0 .045em #a34b10,0 .08em #482808,0 2px 12px #91570b;animation:cupResult .55s ease-out both}
+#shotMode {position:absolute;left:calc(50% + min(30cqw,53.3333cqh));top:calc(50% + min(25.65cqw,45.6cqh));transform:translate(-50%,-50%);display:flex;align-items:center;white-space:nowrap;gap:min(.38cqw,.68cqh);color:white;font:500 min(1.42cqw,2.525cqh)/1 Logona,sans-serif}
+#shotMode button {display:inline-flex;align-items:center;gap:min(.27cqw,.48cqh);font:inherit;color:inherit;white-space:inherit;padding:0;border:0;background:transparent;touch-action:manipulation;pointer-events:auto}
+#shotMode span {paint-order:stroke fill;-webkit-text-stroke:min(.27cqw,.48cqh) #131419}
+#shotMode img {width:min(2.3cqw,4.09cqh);height:auto}
+#shotMode #shotModeAction{touch-action:none}
+#shotMode #shotBackAction{display:none}
+@media(any-pointer:coarse){
+ #shotMode #shotBackAction:not([hidden]){display:inline-flex}
+ #shotMode button{min-height:28px}
+}
+#shotMode[hidden],#shotMode button[hidden],#clubInfoToggle[hidden]{display:none}
+#clubInfoToggle{position:absolute;z-index:2;padding:0;margin:0;border:0;background:transparent;pointer-events:auto;cursor:pointer}
+#play #message.cupResult{font-family:Logona,sans-serif;font-size:clamp(34px,8.4cqh,92px);color:#fff3b7;letter-spacing:.025em;text-shadow:0 .045em #a34b10,0 .08em #482808,0 2px 12px #91570b;animation:cupResult .55s ease-out both}
 @keyframes cupResult{0%{opacity:0;scale:.7}60%{opacity:1;scale:1.1}100%{scale:1}}
 
 #planOverlay {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
@@ -38,10 +52,10 @@
 #finderHud{position:absolute;inset:0;pointer-events:none}
 #finderHud i{position:absolute;left:50%;top:50%;width:1.4em;height:1.4em;transform:translate(-50%,-50%);border:2px solid white;border-radius:100%;box-shadow:0 0 1px 1px #222}
 #finderHud i::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;border-radius:100%;background:white;transform:translate(-50%,-50%)}
-#finderValue{position:absolute;top:54%;left:50%;transform:translateX(-50%);background:#182538bc;color:white;padding:.15em .55em;font:bold 2.7vh Logona,sans-serif}
+#finderValue{position:absolute;top:54%;left:50%;transform:translateX(-50%);background:#182538bc;color:white;padding:.15em .55em;font:bold 2.7cqh Logona,sans-serif}
 
 #planOverlay[hidden],#finderHud[hidden]{display:none!important}
-#shotCallout{position:absolute;left:50%;top:45%;translate:-50% -50%;opacity:0;pointer-events:none;font:850 6.8vh/1.1 Logona,sans-serif;white-space:nowrap;color:#ffe257;text-shadow:0 .035em #f0a327,0 .07em .07em #573216}
+#shotCallout{position:absolute;left:50%;top:45%;translate:-50% -50%;opacity:0;pointer-events:none;font:850 6.8cqh/1.1 Logona,sans-serif;white-space:nowrap;color:#ffe257;text-shadow:0 .035em #f0a327,0 .07em .07em #573216}
 #shotCallout[data-kind=greenResult]{color:white;text-shadow:0 .045em #799940,0 .07em .07em #31592a}
 
 #shotCharge{padding:0;border:0;cursor:pointer}
@@ -71,9 +85,11 @@ canvas.smokeFlight{filter:brightness(.49) saturate(.82)}
 .production #play .actions,.production #play .topright,.production #play .wind{display:none}
 #play #shotMode{font-family:Logona,sans-serif}
 #play #nativeClubs{position:absolute;left:auto;bottom:auto;right:0;top:0;height:100%;pointer-events:none}
-#play.layoutHeader #clubSidebar{opacity:0}
-#play.planning #nativeClubs{visibility:hidden}
-#play .minimap-wrap{top:16.6%;left:2.05%;width:26.3vh;box-sizing:border-box;border:2px solid #100f13;box-shadow:none;background:#191919}
+#play.layoutHeader #clubSidebar{inset:0;width:auto;height:auto;opacity:0;pointer-events:none}
+#play.layoutHeader #clubList{display:contents}
+#play.layoutHeader #clubList button{position:absolute;min-height:0;margin:0;padding:0;pointer-events:auto}
+#play #finderHud:not([hidden]) ~ :is(#nativeClubs,#clubSidebar,#clubInfoToggle){visibility:hidden}
+#play .minimap-wrap{top:16.6%;left:2.05%;width:26.3cqh;box-sizing:border-box;border:2px solid #100f13;box-shadow:none;background:#191919}
 
 #play .minimap-wrap{background:transparent}
 #play #minimap{opacity:.93}
@@ -83,6 +99,33 @@ canvas.smokeFlight{filter:brightness(.49) saturate(.82)}
 
 @font-face{font-family:newrodin_eb;src:url('/shell/spn2rodineb.otf') format('opentype');font-display:swap}
 
-#play #shotTravel {left:50%;bottom:3.75%;width:min(20.3125vw,36.1111vh);transform:translateX(-50%);}
+#play #shotTravel {left:50%;bottom:3.75%;width:min(20.3125cqw,36.1111cqh);transform:translateX(-50%);}
 #shotTravel > :not(canvas) {display:none}
 #nativeCarry {position:static;inset:auto;display:block;width:100%;height:auto}
+@media(max-width:850px){#play #clubSidebar{width:70px}}
+
+.flyoverDissolve{position:absolute;inset:0;width:100%;height:100%;z-index:3;touch-action:none}
+
+#courseView,#play .minimap-wrap{touch-action:none}
+#play .minimap-wrap{pointer-events:auto}
+.touchPlay #play .topright{display:flex;position:absolute;right:max(1.2%,env(safe-area-inset-right));top:max(1.5%,env(safe-area-inset-top));pointer-events:auto}
+.touchPlay #play .topright #menu{display:block;background:#18213ccc;color:white;font:inherit;padding:.25em .6em;border-radius:.28em}
+#touchController{
+ position:absolute;inset:0;z-index:3;pointer-events:none;opacity:var(--touch-opacity,.5);
+ --left-safe:max(0px,calc(env(safe-area-inset-left,0px) - (100vw - 100cqw)/2));
+ --right-safe:max(0px,calc(env(safe-area-inset-right,0px) - (100vw - 100cqw)/2));
+ --top-safe:max(0px,calc(env(safe-area-inset-top,0px) - (100dvh - 100cqh)/2));
+ --bottom-safe:max(0px,calc(env(safe-area-inset-bottom,0px) - (100dvh - 100cqh)/2));
+}
+#touchController[hidden],#touchController button[hidden]{display:none!important}
+#touchController button{
+ --w:calc(var(--touch-w)*var(--touch-scale));--h:calc(var(--touch-h)*var(--touch-scale));
+ position:absolute;left:clamp(calc(var(--left-safe) + var(--w)/2),var(--touch-x),calc(100% - var(--right-safe) - var(--w)/2));
+ top:clamp(calc(var(--top-safe) + var(--h)/2),var(--touch-y),calc(100% - var(--bottom-safe) - var(--h)/2));
+ width:var(--w);height:var(--h);transform:translate(-50%,-50%);
+ display:block;box-sizing:border-box;padding:0;margin:0;min-width:0;min-height:0;
+ border:0;border-radius:999px;clip-path:inset(0 round 999px);box-shadow:none;background:transparent;
+ pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;
+}
+#touchController button svg{display:block;width:100%;height:100%;pointer-events:none}
+#touchController button[data-down]:not([data-control=stick]) svg{filter:brightness(.82)}

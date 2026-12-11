@@ -2,10 +2,12 @@
 // Draw the range scale in world coordinates so it follows zoom, camera and aim.
 import * as T from 'three';
 import {formatGolfDistance} from './hole_distance.mjs';
+import {gameFrame} from './render_resolution.mjs';
 
 const canvas=document.getElementById('planOverlay');
 const ctx=canvas.getContext('2d');
 const point=new T.Vector3();
+const finderDirection=new T.Vector3(),finderUp=new T.Vector3(0,1,0);
 const viewScale={zoom:1};
 let lastPlan='';
 export function zoomPlan(direction){
@@ -20,13 +22,13 @@ export function planCamera(ball,forward,range){
   return {position,target,fov:40};
 }
 export function drawPlan(camera,ball,forward,cup,range,ground,portrait,unit='yd'){
-  const w=innerWidth,h=innerHeight,dpr=devicePixelRatio;
+  const {width:w,height:h,ratio:dpr,bufferWidth,bufferHeight}=gameFrame;
   const key=[w,h,dpr,range,ball.x,ball.y,ball.z,cup.x,cup.y,cup.z,forward.x,forward.z,
     portrait.hidden,portrait.complete,portrait.currentSrc,camera.fov,unit,...camera.matrixWorldInverse.elements].join(',');
   if(key===lastPlan)return;
   lastPlan=key;
-  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){
-    canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
+  if(canvas.width!==bufferWidth||canvas.height!==bufferHeight){
+    canvas.width=bufferWidth;canvas.height=bufferHeight;
   }
   ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
   const project=(x,y,z)=>{
@@ -70,12 +72,20 @@ export function drawPlan(camera,ball,forward,cup,range,ground,portrait,unit='yd'
 
 // The range finder observes the terrain from the player's lie. Its reading follows
 // the sight line, including deck support and gaps between the Summit platforms.
-let pitch=-.025;
+let pitch=-.025,yaw=0,lastFinderStickAt=null;
 export function tiltFinder(direction){pitch=T.MathUtils.clamp(pitch+direction*.012,-.55,.28);}
-export function resetFinder(){pitch=-.025;}
+export function steerFinder(x,y,now=performance.now()){
+ const dt=lastFinderStickAt===null?0:Math.max(0,Math.min(.05,(now-lastFinderStickAt)/1000));
+ lastFinderStickAt=now;
+ yaw=T.MathUtils.clamp(yaw-x*.72*dt,-.65,.65);
+ pitch=T.MathUtils.clamp(pitch-y*.72*dt,-.55,.28);
+}
+export function panFinder(direction){yaw=T.MathUtils.clamp(yaw-direction*.012,-.65,.65);}
+export function resetFinder(){pitch=-.025;yaw=0;lastFinderStickAt=null;}
 export function finderCamera(ball,forward){
   const position=ball.clone();position.y+=1.55;
-  const target=position.clone().addScaledVector(forward,60);target.y+=60*pitch;
+ finderDirection.copy(forward).applyAxisAngle(finderUp,yaw);
+ const target=position.clone().addScaledVector(finderDirection,60);target.y+=60*pitch;
   return {position,target,fov:29};
 }
 export function readFinder(camera,ball,ground,limit,solids,unit='yd'){

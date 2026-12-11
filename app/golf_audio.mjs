@@ -1,5 +1,5 @@
 let context, master;
-const buses={}, tracks=new Map(), sounds=new Map(), armed=new Map();
+const buses={}, tracks=new Map(), sounds=new Map(), armed=new Map(), openingSources=new WeakMap();
 const preference=name=>Number(localStorage.getItem('boofio.volume.'+name)??.75);
 export function activateAudio(){
   if(!context){
@@ -10,7 +10,7 @@ export function activateAudio(){
     }
     document.dispatchEvent(new CustomEvent('golf-audio',{detail:{master,context}}));
   }
-  if(context.state!=='running')void context.resume();
+  if(context.state!=='running')void context.resume().catch(()=>{});
 }
 export function setVolume(name,value){
   localStorage.setItem('boofio.volume.'+name,String(value));
@@ -18,12 +18,23 @@ export function setVolume(name,value){
 }
 export function connectOpening(media){
   activateAudio();
-  context.createMediaElementSource(media).connect(buses.music);
+  let source=openingSources.get(media);
+  if(!source){source=context.createMediaElementSource(media);openingSources.set(media,source);}
+  source.connect(buses.music);
+  return context;
 }
 function stop(channel){
   const track=tracks.get(channel);
   tracks.delete(channel);
-  track?.source?.stop();
+  if(!track?.source)return;
+  if(channel==='music' && track.gain){
+    const t=context.currentTime;
+    const volume=track.gain.gain.value;
+    track.gain.gain.cancelScheduledValues(t);
+    track.gain.gain.setValueAtTime(volume,t);
+    track.gain.gain.linearRampToValueAtTime(0,t+.18);
+    track.source.stop(t+.19);
+  }else track.source.stop();
 }
 function sample(name){
   if(!sounds.has(name))sounds.set(name,fetch('/audio/'+name+'.flac').then(r=>{if(!r.ok)throw Error(name);return r.arrayBuffer();}).then(b=>context.decodeAudioData(b)));
@@ -38,11 +49,49 @@ async function play(channel,name,level,loop){
     if(tracks.get(channel)!==track)return;
     const source=context.createBufferSource(),gain=context.createGain();
     source.buffer=buffer;source.loop=loop;gain.gain.value=level;
-    source.connect(gain).connect(buses[channel]??buses.effects);track.source=source;source.start(context.currentTime+(name==='event-driver'?.130:0));
+    source.connect(gain).connect(buses[channel]??buses.effects);track.source=source;track.gain=gain;source.start(context.currentTime+(name==='event-driver'?.130:0));
     source.onended=()=>{source.disconnect();gain.disconnect();};
   }catch(e){sounds.delete(name);if(tracks.get(channel)===track)tracks.delete(channel);console.warn(e);}
 }
 export function menuMusic(active){if(active)void play('music','song_menu',.42,true);else stop('music');}
+let courseIndex,loadedCourse;
+async function audioResponse(file){
+  const r=await fetch('/audio/'+file);
+  if(!r.ok)throw Error('Course audio '+r.status+' '+file);
+  return r;
+}
+export function prepareCourseMusic(course){
+  if(loadedCourse?.id===course)return loadedCourse.promise;
+  activateAudio();
+  courseIndex??=audioResponse('courses.json').then(r=>r.json()).catch(e=>{courseIndex=null;throw e;});
+  const entry={id:course};
+  entry.promise=courseIndex.then(async index=>{
+    const meta=index[course];
+    if(!meta)throw Error('Missing music for '+course);
+    const r=await audioResponse(meta.file);
+    const buffer=await context.decodeAudioData(await r.arrayBuffer());
+    return {meta,buffer};
+  }).catch(e=>{if(loadedCourse===entry)loadedCourse=null;throw e;});
+  loadedCourse=entry;
+  return entry.promise;
+}
+export function courseMusic(course){
+  const name='course:'+course;
+  if(tracks.get('music')?.name===name)return;
+  stop('music');
+  const track={name};
+  tracks.set('music',track);
+  prepareCourseMusic(course).then(({meta,buffer})=>{
+    if(tracks.get('music')!==track)return;
+    const t=context.currentTime,source=context.createBufferSource(),gain=context.createGain();
+    source.buffer=buffer;source.loop=true;
+    source.loopStart=meta.loopStart/meta.rate;source.loopEnd=Math.min(buffer.duration,meta.loopEnd/meta.rate);
+    gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.26,t+.34);
+    source.connect(gain).connect(buses.music);
+    track.source=source;track.gain=gain;source.start(t);
+    source.onended=()=>{source.disconnect();gain.disconnect();};
+  }).catch(e=>{if(tracks.get('music')===track)tracks.delete('music');console.warn(e);});
+}
 export function courseAmbience(){
   void play('ambience','env_wind',.12,true);
   for(const cue of ['driver','iron','wood','putt','cup','sand','rough','heavyrough','plan','clubchange','gauge','nice','shape','topspin','backspin','smoke','special'])sample('event-'+cue).catch(()=>sounds.delete('event-'+cue));

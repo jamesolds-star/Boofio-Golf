@@ -2,23 +2,31 @@
 
 Updated: **11 December 2026, Australia/Sydney**. The M18 results below are retained as historical evidence, not as the current release state.
 
+## Active Milestone 21
+
+The touchscreen addendum and its two original SVG templates are preserved at checkpoint `7eb0e3fb99b36198ffe941468b4df5c841cc1ed3`. Mario's six-stroke touch-only hole and five pairs of rendered gameplay layouts are under `reports/milestone21/touch-controls-hole-02/`. The workspace has recovered sufficient storage for normal capture, isolated export and rollback verification.
+
+Pinned directive `fabea9e594182c8c7bb5cf7661189804297f9548` in the independent release repository. The full project recovered the 49 M20 gameplay, documentation and test changes at `25ae088` on `codex/milestone21-gameplay`. The post-crash source checkpoint is `5309943`. Both primary golfers finished Bonny hole 1 in five ordinary strokes with planted roots. Mario also finished hole 3 from the homepage using touch alone. Four local human seats took their first shots without room traffic. Continue the independent player feedback in KNOWN_ISSUES.md. The named-room playthrough, fresh native gallery derivatives and frozen release checks have separate evidence under `reports/milestone21/`. The release identity below remains live until a verified promotion.
+
 ## Current release
 
-| Identity | M19 interim production release |
+The M21 touchscreen release candidate was exported from full-project source `fb7a4bdb9e67b9cf59742192fa661a78fff44752`. Its app is `00456aad3650ef9da46d4dca` and its asset manifest is `f1024cbce0ec2f69bb5ad2752841e9b459aa1a0376d83903dd07e20e038b3c50`. The authenticated inventory verified all 1,222 approved objects. Use `/api/release` for the currently deployed identifiers. The table records the previous public baseline.
+
+| Identity | M19 Package B setup correction release |
 | --- | --- |
 | Public URL | https://boofio-golf.jamesolds-279.workers.dev/ |
 | Full development checkout | `/Users/olds/Developer/Boofio-Golf` |
 | M19 source starting checkpoint | `555a269` on `codex/milestone19-continuous-fidelity` |
-| Full development M19 checkpoint | `8151192` on `codex/milestone19-continuous-fidelity` |
+| Full development M19 checkpoints | `109559e` setup correction; `6816cdf` Standard-tee solo validation, on `codex/milestone19-continuous-fidelity` |
 | Independent release repository | `jamesolds-star/Boofio-Golf` |
-| Release commit / tree | `afb753ef86e8363743d4808eda17ced3d8b144ef` / `3547d664e6f5312fd9fd3bf52c8d841bf69d68af` |
-| Worker build | `eccbd092-2179-4c5a-b870-f85ab2eb6991`, success |
-| Production deployment / Worker version | `27119de5-619b-4c33-b5f8-2fdf55e929a4` / `a53323fb-be3f-411d-b8ca-b66ebb18ab23`, 100% traffic |
-| Public app ID | `820400a521fe6acee9d301e2` |
+| Release commit / tree | `064c816f24bfe1757cbfe30e62a449dc10eb9bdf` / `08d09f326d80ef472814851a2cb961c4d05129ff` |
+| Worker build | `abe895ce-fac9-4f69-8c42-dd272ce70a7b`, success |
+| Production deployment / Worker version | `8f03b702-023d-4b3a-9056-4b5561f94117` / `a44f2ab6-0cad-4f4b-b764-079898943179`, 100% traffic |
+| Public app ID | `e57a791e35c68d06d7857593` |
 | Asset manifest | `3262608e3844327f56a13a506fbefb29453251b55f4b5ae53153e7afbd070639` |
 | Source evidence | `research/milestone19-results.md`; release repository `DEPLOYMENT.md` |
 
-The release build and seven Worker tests passed. On production, a fresh browser completed one Mario golfer's full 18-hole round, rematched hole 1 and made a normal-speed keyboard shot. Diagnostics recorded zero browser errors and zero missing resources. The production delivery harness passed 96 checks; all 1,208 R2 manifest objects were verified. One first-play sample took 22.688 s and transferred 163.97 MB: the sample is below the cold-transfer limit but above the 12 s control target. No M19 frame-pacing cohort or repeat-start profile has run. M19 remains incomplete.
+The clean frozen release tree built on pinned Node 22.22.0 and seven Worker tests passed. The production browser completed Mario's 18-hole Bonny round (47 strokes), rematched hole 1 and made a normal-speed keyboard shot. Diagnostics recorded zero browser errors, missing resources, room requests or admission traffic. The production delivery harness passed 96 checks; all 1,208 R2 manifest objects were verified and reused with zero added bytes. One first-play sample took 20.664 s to control (15.650 s scene-ready; 24.257 s navigation-to-play) and transferred 163.96 MB. That sample exceeds the 12 s control target and does not establish a median or repeat path. No M19 frame-pacing cohort has run. M19 remains incomplete.
 
 The known-good M18 public-solo rollback remains release commit `11cafb3ca2cc3502e9e7398f5d09a16ff4380037`, Worker `c06fec7b-731c-41ef-a523-3675d5d6ca99`, app `4fbe270033f3af3f98c1fcc0`. Its R2 objects were preserved.
 
@@ -31,35 +39,51 @@ The known-good M18 public-solo rollback remains release commit `11cafb3ca2cc3502
 - Final production solo medians: **170.40 MB cold transfer; 0.106 MB repeat transfer; 28.13 s cold and 8.87 s repeat from Tee off to control.** Scene-ready medians were 23.15 s and 3.86 s. Navigation-to-control medians were 31.95 s and 11.15 s. Keep these metric origins separate.
 - The report records an interrupted campaign when free disk fell to 151 MiB. Inspect current capacity and pressure; this historical observation neither proves a present problem nor explains every stall.
 
-## Authoritative backlog and active work
+## Historical M20 handoff
 
-The active behaviour matrix is `research/Super_Rush_Research_Pack/behaviour_matrix.tsv`. The M15 crosswalk and M16 status table remain historical. `KNOWN_ISSUES.md` records limitations. M19 began from `555a269`; the owner's three untracked handoff files remain preserved and outside release commits.
+The active campaign is Milestone 20. Its complete directive is `docs/codex/MILESTONE_20.md`; the original-game and public-room references are `docs/codex/THREEJS_RESEARCH.md`, `docs/codex/PUBLIC_PLAY_DESIGN.md`, and the nine checksummed images under `docs/codex/references/m20/`. M20 supersedes conflicting M19 product decisions while carrying forward every unfinished M19 fidelity, physics, environment and performance requirement. M19 remains incomplete; its historical results are in `research/milestone19-results.md`.
 
-### Current requested campaign: Milestone 19
+The authoritative behaviour matrix is `research/Super_Rush_Research_Pack/behaviour_matrix.tsv`; retain its existing IDs. `KNOWN_ISSUES.md` is the known-issues record. Update these and `research/milestone20-results.md` as evidence is added. Preserve historical reports and failed attempts.
 
-The owner expanded and reprioritised this run. Read [MILESTONE_19.md](MILESTONE_19.md) in full. Its scope supersedes the earlier scorecard/loading-first short queue. An interim candidate is deployed, but that release does not satisfy the remaining M19 acceptance work.
+M20 priority sequence: restore the audible intro/title entry and illustrated native tiles; complete visible course setup and the shot meter/HUD/club controls; implement claimed local seats and legal CPU play; implement public named rooms on the existing Worker/DO; continue M19 tree, vegetation, weather, NPC, surface, cup, material and performance work throughout. Public solo stays independent. Online admission is public on any network, with named rooms and two-to-four human seats; do not carry forward M19 IP/password restrictions.
 
-Reconcile each package below with the existing authoritative backlog and retain its real IDs. All packages are required by the owner:
+### Owner scope clarification
 
-| Order | Current work |
-| --- | --- |
-| First | Package A: shot-meter geometry/lie curvature, intended versus duplicated layers, alpha/animation/effects, measured flag-marker placement, shaping, wind, HUD and original Nice Shot typography. |
-| First, connected | Package B: original round-setup controls and presentation, real holes/wind/Special Shot settings, pause/settings and readable native scorecard. |
-| Next | Package C: tree-family coverage, canopy passage/snags, solid wood contact, independent visibility fading and reliable recovery. |
-| Next | Package D: organic wind-driven trees/flowers, weather intensity and properly animated course NPCs. |
-| Next | Package E: original surface grip/skid/roll/bounce, slope/ground contact, native ball/cup dimensions and measured capture allowances. |
-| Integrated throughout | Package F: lighting, shadows, native sand/terrain detail, texture sampling/compression and smooth atmospheric depth. |
-| Integrated throughout | Package G: hosted loading, existing shaping/ready stalls, resource lifecycle and frozen-candidate timing. |
+- Keep Standard Golf as the only golf mode. Play Golf goes directly to standard setup; do not add Speed, Battle, Target or a golf-mode chooser. Keep button/stick input only; no motion controls or motion-input paths. The M20 motion-guide still is composition-only. The current main menu already exposes Play Golf, Online Multiplayer and Options without a mode chooser.
+- Hard maximum output is **1280 × 720** on all displays. Do not render, capture or test at 1080p. Source now caps the Three.js framebuffer and screen-space HUD/planning/gauge canvases to this size; `tests/render_resolution.mjs` checks high-DPI desktop and phone viewports. Historical 1080p results remain untouched.
 
-The flag-marker/green-boundary relationship and ordinary-canopy resistance law require original-game measurements. The original slope-responsive gauge is supported by Nintendo's guidance; its exact geometry and formula still need calibration. Preserve those distinctions while implementing the owner's requested outcomes.
+### Current M19 carry-forward evidence
 
-Retain the concrete M18 evidence: the faint scorecard in the still and short recording, player-facing `u` labels, slow cold/repeat startup, and final 50.0 ms whole-hole stalls. They are incorporated into M19 rather than discarded. The normal two-home physical-controller check remains open while other work proceeds.
+- Package B Standard-tee default, native active start-hole marker and warm course-map background are deployed. The three-viewport setup fixture passed; exact native option cycling and full pause/settings parity remain open.
+- The `flyer__frame_mt` shot-meter frame is now rendered and committed in source at current development HEAD `c5b5789`, after M19 checkpoints `109559e` and `6816cdf`. Real-Chrome meter coverage passed 45 viewport/state fixtures. The matched putt comparison has an 8 px checker-boundary residual; held-out sidehill residuals remain 5.2, 7.96 and 15.33 px. See `research/milestone19-results.md#native-gauge-frame-follow-up` and `reports/milestone19/meter-browser-frame-05/`.
+- M19 production solo completed an accelerated legal 18-hole Mario/Bonny progression (47 strokes), rematched hole 1 and accepted a normal-speed keyboard shot. The accelerated round is progression evidence, not a normal-speed full round or timing pass. The deployment passed 96 delivery checks and reused all 1,208 R2 objects.
+- The production first-play sample was 20.664 s Tee off to control (15.650 s scene-ready; 24.257 s navigation-to-play) at 163.956 MB. This single sample misses the 12 s target and does not establish a median. No complete M19 frame cohort or repeat-start profile has run. Earlier final M18 cohorts remain 10/10 fixed-driver pacing passes but only 1/3 complete two-player holes passing the maximum-interval limit.
 
-## Next action and evidence pointers
+## Historical M19/M20 checkout and evidence
 
-Current source candidate at development commit `109559e`: Package B changes the setup default to Standard, uses the native active start-hole marker and renders a flat warm course-map background. The Chrome/controller fixture passed at three viewports, with measured Bonny/Dunes map residuals of 10.302/7.307 mean absolute RGB. A fresh Standard-tee route then completed all 18 Bonny holes, rematch and a normal keyboard meter shot on the staged loopback Worker. The full round used accelerated legal replay. Exact full original option cycling is still pending. Evidence: `research/milestone19-results.md#package-b-setup-correction-candidate`, `reports/milestone19/setup/revised-05/` and `reports/milestone19/public-solo-standard-18-01/`. The current public production release has not changed yet.
+The development checkout is `/Users/olds/Developer/Boofio-Golf`, branch `codex/milestone19-continuous-fidelity`, source HEAD `6ab33e2a1ef3905f22382097a340444e4c20e286`. The working tree contains intentional M19/M20 source, test, manifest and report edits; do not reset or blanket-stage them. The owner handoff files `Milestone_17_Stabilisation_and_Private_Play.md`, `Milestone_18_Public_Single_Player_First.md`, and `milestone17-results.md` remain untracked and untouched. The independent export repository is `jamesolds-star/Boofio-Golf`; the M20 documentation handoff was read at `codex/milestone20-reference-build` checkpoint `276eee8fde0e96ba5275787f9829f9a7ab148f22`. Do not merge the export history into development.
 
-Next action: export the reviewed source through `python3 -B tools/public_solo_export.py`, build and run the prescribed Worker tests on pinned Node 22.22.0, verify solo functionality and assets, then promote the incremental M19 candidate while retaining the M18 rollback. After hosted verification, continue Package A by inspecting the held-out sidehill residuals (5.2, 7.96 and 15.33 px) and the 8 px green-boundary offset against the original held-out frames; correct the meter source, then rerun `node tests/meter_fidelity.mjs` and `python3 -B tools/meter_compare.py` in fresh M19 evidence directories. M19 performance, vegetation/weather, course-wide tree, surface and physical two-home checks remain open; none blocks those tasks.
+Cloudflare's read-only deployment API confirmed the public Worker `boofio-golf` is currently version `a44f2ab6-0cad-4f4b-b764-079898943179` at 100%, deployment `8f03b702-023d-4b3a-9056-4b5561f94117`; current app ID is `e57a791e35c68d06d7857593`, manifest `3262608e3844327f56a13a506fbefb29453251b55f4b5ae53153e7afbd070639`. The known-good solo rollback remains M18 Worker `c06fec7b-731c-41ef-a523-3675d5d6ca99`, app `4fbe270033f3af3f98c1fcc0`, with its R2 assets retained. The public endpoint could not be queried by command-line DNS in this environment; validate the real URL in a fresh browser before and after any release.
+
+### Current M20 gameplay HUD evidence
+
+- `reports/milestone20/meter-layout-native-20261211-run7/` passed 45 viewport/state fixtures with the production meter module and shipping CSS. The M19 8 px checker and 5.2/7.96/15.33 px held-out slope residuals remain open.
+- `reports/milestone20/local-cpu-native-hud-20261211/run7/` passed a normal UI one-hole route with one human and one Champ CPU, checked the 22×32 native wind icon at the production 1280×720 viewport, compared its CSS transform against the current shot vector/aim to within 0.000003°, played a human shot into the CPU response and resumed from pause. Browser errors: zero. This remains a single CPU response, not a completed round or a three/four-seat test.
+- `reports/milestone20/local-cpu-native-hud-20261211/run13/` completed one Bonny hole in the production overlay: Luigi and Champ Mario both holed, 4–3, result screen and scorecard rendered, pause/resume passed and browser errors were zero. Inputs used the internal replay hook, plus one test-only live-physics suggestion for the human's final approach; this is not normal keyboard/controller evidence or an 18-hole result. One-plus-three and mixed human/CPU seats remain untested. The harness now requires `BOOFIO_BUILD=production` and waits for each injected shot to register.
+- On dirty source HEAD `6ab33e2`, the owner-mandated 1280×720 maximum is enforced in the Three.js framebuffer and screen-space overlays. Oversized legacy browser fixtures were reduced or retired, and the browser runner rejects its old `--1080p` flag before opening Chrome. `node tests/controller.mjs`, `node tests/finder_control.mjs`, `node tests/finder_layout.mjs`, `node tests/render_resolution.mjs`, syntax checks and `git diff --check` all passed. These are synthetic and structural checks only; there is no new browser frame or Ryujinx comparison for this correction.
+- Native range-finder controls now map Switch Pro right-stick axes to the elevation/yaw scan, and R exposes the extracted `glf_rangefinder_default` and `glf_rangefinder_zoom` graph states. The actual terrain/obstacle profile is not drawn. Angular rate, bounds, graph timing and original view transition remain unverified; see `research/milestone20-results.md#switch-controls-and-resolution` and the updated behaviour matrix rows C03–C05, C09, S06–S07.
+- The candidate's ball mesh now remains at its calibrated `0.04267` world-unit radius through all shot phases and camera distances; the view no longer applies the old 8-pixel minimum enlargement. `node tests/ball_presentation.mjs` and source syntax checks pass, but this is not a rendered or matched-original validation. The flight marker remains a separate visual effect; tee-to-cup apparent-size parity is open.
+- Club tabs now use a mild translucent left-to-right darkening layer; the selected tab's dark upper and light range strip remain visible underneath. `node tests/club_tab_presentation.mjs` passes as a CSS source-contract check. No browser render or matched-original gradient comparison has run.
+- Offline source trace found native wind emitter sets `leaf_a_map_scale`, `_gust`, `_strong` and `leaf_ndc_map_scale` in the recovered `wind.cbvfx.vfxb`; strong includes `wind_A/B` and `leaf_A/B`. The existing parser resolves texture slots but not emission timing or movement, and all 64 tree material descriptors have `wind_tremble_mode=0`. This identifies the native resource family but does not yet implement or validate moving foliage; see `research/milestone20-results.md#native-wind-asset-trace`.
+- `node tests/wind_indicator.mjs`, `node tests/hole_distance.mjs`, relevant JavaScript syntax checks and `git diff --check` pass. The CSS-angle test uses a 1e-4° tolerance because the browser serializes the matrix to six decimals; the measured residual was 0.0000022°.
+- Failed/interrupted attempts are preserved: run3 hit sandbox loopback `EPERM`; run4 exposed the arrow mismatch; run5 failed in the diagnostic harness's module-scope read; run6 exposed only the too-tight 1e-6° CSS serialization tolerance; run7 passed after correcting the harness and tolerance. Runs 9–10 accidentally served the archived page due a missing production flag; run10 retains that diagnostic. Runs 11–12 exposed the shot-queue overwrite race; run12 was interrupted. Run13 passed after those fixes. The fresh CUA screenshot destination also failed once. Do not delete or overwrite these attempts.
+- Native US-English message IDs 1455–1458 identify Light, Normal, Strong and Strongest. The M20 label Very Strong is an owner-approved adaptation, but native numeric ranges/distribution and course/weather direction rules are not recovered. The setup still has the prior mixed six-value wind list.
+
+Prior live Ryujinx inspection saw Standard Golf Hole 1, Mario Stroke 2, bunker lie, Wind 9 mph. Keyboard Z/X and pointer focus changed the visible state, but no clean power-lock/impact/flight sequence or timing trace was established; this remains contextual presentation evidence. The current emulator window was not rechecked during this continuation. CUA did not accept `Minus`, `-` or `KP_Subtract` as a virtual system-button key. The emulator Actions menu identifies F5 as *Pause Emulation*, not the game's in-round pause control. Preserve the supplied Ryujinx key map in chat for further inspection. All nine M20 reference files are in `docs/codex/references/m20/`; their SHA-256 and byte counts match `manifest.json`. The bundle is ignored by the broad `references/` rule and must be explicitly force-added to the development documentation commit; never include it in the served application or release asset manifest.
+
+The latest disk check after clearing the project npm download cache reported 135 MiB available on the project volume, with filesystem capacity still at 100%. The run13 local browser campaign has closed; no new browser/emulator capture or pacing cohort was run in this continuation. Keep large browser/emulator capture, export and pacing campaigns paused until disk capacity recovers; small static checks pass.
+
+Next: after storage capacity allows, capture the native default/zoom finder states and a clean shot-meter/strike-to-flight sequence in Ryujinx, then compare the web candidate at 1280×720 only. Meanwhile continue source-backed ball-size, shot/camera timing, terrain/penalty, minimap, NPC, weather/shadow and character-contact fixes; recover numeric wind-tier behavior before changing setup values. No M20 release build or production promotion has been made; production remains on the verified M19 Package B solo release until a coherent candidate meets the documented release policy.
 
 Useful original local evidence locations recorded in M18:
 

@@ -1,4 +1,5 @@
 import {puttLaunchScale} from './putting.mjs';
+import {additionalClubBases,standardClubRange,standardClubAngle,supportsHalfShot} from './standard_ratings.mjs';
 // ADAT coverage variants share the physical lie. Keep raw IDs for rendering.
 // Only the volcano ADAT extends past layer 36. Its last eight named
 // variants keep the parent lie while the renderer samples their own pixels.
@@ -56,7 +57,39 @@ export function cupEntryPose(entry,elapsed){
 // The velocity-dependent loss is independent of the terrain gradient.
 const greenFrameRetention=.997,greenFrameLoss=.0002179256*60;
 const greenRetention240=greenFrameRetention**.25;
-function stepShortGreenPutt(b,ground,dt){
+
+// Additional drag and backspin lift for the sand wedge's first flight.
+// Fitted to Mario's Rookie SW counter. Bowser Jr.'s uphill Bonny SW is
+// the held-out shot. The existing air integrator already supplies .0025 drag.
+const baseDrag=.0025,sandDrag=.012,sandLift=.011;
+function sandWedgeAir(b,dt){
+  const rx=b.vx-b.windX,rz=b.vz-b.windZ;
+  const horizontal=Math.sqrt(rx*rx+rz*rz);
+  const vdt=Math.sqrt(horizontal*horizontal+b.vy*b.vy)*dt;
+  const drag=sandDrag-baseDrag;
+  const horizontalLoss=drag+(horizontal>0?sandLift*b.vy/horizontal:0);
+  b.vx-=vdt*horizontalLoss*rx;b.vz-=vdt*horizontalLoss*rz;
+  b.vy+=vdt*(sandLift*horizontal-drag*b.vy);
+}
+// Neutral launch-speed multipliers at 2 m carry intervals, solved against
+// the fixed-step physics at the roster's central SW angle (38.82 degrees).
+// Interpolation keeps the live forecast and CPU candidates off the solver.
+const sandSpeedScale=[
+  1,1.0034446,1.0071162,1.0110928,1.0153826,1.0199938,
+  1.0249383,1.0302248,1.0358639,1.0418688,1.0482533,1.0550332,
+  1.0622264,1.0698513,1.0779303,1.0864875,1.09555,1.1051483,
+  1.1153167,1.1260938,1.1375236,1.149656,1.1625479,1.1762651,
+  1.1908832,1.2064911,1.2231928,1.2411115,1.260396,1.2812264,
+  1.3038251,1.3284718,1.3555251,1.3854576,1.418912,1.4567996,
+  1.5004856,1.5521792,1.6158942,1.7005287,1.8373826
+];
+function sandCarryScale(carry){
+  const index=carry/2;
+  const i=Math.max(1,Math.min(sandSpeedScale.length-2,Math.round(index)));
+  const x=index-i,low=sandSpeedScale[i-1],mid=sandSpeedScale[i],high=sandSpeedScale[i+1];
+  return mid+.5*x*(high-low+x*(high+low-2*mid));
+}
+function stepDryGreenRoll(b,ground,dt){
   const x=b.x,z=b.z,h=ground(x,z),e=.25;
   const sample=(px,pz)=>{const v=ground(px,pz);return Number.isFinite(v)?v:h;};
   const ax=-7*(sample(x+e,z)-sample(x-e,z))/(2*e);
@@ -92,11 +125,60 @@ function nativeTreeImpulse(b,vx,vy,vz,nx,ny,nz,leaf){
   b.vy=scale*(vy-slip*ty+correction*ny);
   b.vz=scale*(vz-slip*tz+correction*nz);
 }
+// Standard button stroke. v4 probes the stance in the aim frame (0x2e926c),
+// modifies its longitudinal normal (0x2e152c), then launches on the selected
+// bearing with the resulting vertical component (0x5992b8–0x599a70).
+function applyLieLaunch(b,aim,floor){
+  const fx=Math.sin(aim),fz=Math.cos(aim);
+  const height=(forward,side)=>floor(b.x+fx*forward+fz*side,b.z+fz*forward-fx*side,b.y);
+  const along=(height(.05,0)-height(-.5,0))/.55;
+  const across=(height(0,1)-height(0,-.05))/1.05;
+  if(!Number.isFinite(along+across) || along===0 && across===0)return;
+  const flat=Math.hypot(b.vx,b.vz),speed=Math.hypot(flat,b.vy);
+  const loft=Math.atan2(b.vy,flat),slope=Math.atan(along);
+  const tilt=slope<0?slope*.5:Math.max(slope*.5,slope-loft*.5);
+  // Express the adjusted normal in units of its original vertical component.
+  const nz=-Math.sin(tilt)*Math.hypot(1,along,across);
+  const norm=Math.hypot(across*.5,1,nz);
+  b.vy=(b.vy-flat*nz)/norm;
+  const horizontal=Math.sqrt(Math.max(0,speed*speed-b.vy*b.vy));
+  b.vx=fx*horizontal;b.vz=fz*horizontal;
+}
 export function ballMotion(base){
   const foliage={t:Infinity};
   const centreCorrection=ballRadius-base.RADIUS;
   function launch(ball,club,power,aim,options={}){
-    const b=base.launch(ball,club,power,aim,options);
+    const additional=Object.hasOwn(additionalClubBases,club);
+    const b=base.launch(ball,additional?additionalClubBases[club]:club,power,aim,options);
+    b.club=club;
+    const golfer=options.standardGolfer??options.wedgeGolfer;
+    const wedge=!!golfer && supportsHalfShot(club);
+    b.sandWedgeAir=wedge && club==='wedge' && !options.specialEffect;
+    b.dryWedgeRoll=wedge && !options.specialEffect && options.dryGreen===true;
+    if(additional || wedge && (!options.specialEffect || options.halfShot)){
+      const angle=standardClubAngle(golfer,club);
+      const carry=standardClubRange(golfer,club,options.halfShot)*Math.max(.02,Math.min(1,power));
+      // Native range x power targets first contact on level ground (0x2e0908,
+      // 0x1b78ec). Correct vacuum speed for this integrator's drag and 240 Hz
+      // step. The speed correction was fitted to neutral trajectories only.
+      let scale;
+      if(b.sandWedgeAir){
+        scale=sandCarryScale(carry);
+      }else if(additional){
+        // Long clubs occupy a separate loft and carry interval. This fit
+        // inverts the same level-ground drag integrator for 18–26 degrees.
+        const u=(angle*180/Math.PI-21)/5;
+        scale=1+carry*(.0008645121+u*(.0000107336+u*.0000028667)+
+          carry*(.00000068704+u*.00000004118+carry*.000000000804));
+      }else{
+        const degreesFrom35=angle*180/Math.PI-35;
+        scale=1+carry*(.00091289+.0000054167*degreesFrom35+
+          carry*(.000000948+.00000001589*degreesFrom35));
+      }
+      const speed=Math.sqrt(9.81*carry/Math.sin(2*angle))*scale+9.81*base.DT/(4*Math.sin(angle));
+      const flat=speed*Math.cos(angle);
+      b.vx=flat*Math.sin(aim);b.vy=speed*Math.sin(angle);b.vz=flat*Math.cos(aim);
+    }
     b.shortGreenPutt=club==='putter' && options.puttRange===10 && options.shortGreenPutt===true;
     if(club==='putter' && options.puttRange){
       // Short-range full-scale speed is fitted to the original Mario counter
@@ -112,7 +194,7 @@ export function ballMotion(base){
     b.sections=options.sections??null;
     b.specialEffect=options.specialEffect??null;
     b.statusEffect=ball.nextEffect??null;delete b.nextEffect;
-    b.partnerHit=false;b.specialLanded=false;
+    b.partnerHit=false;b.partnerSeats=0;b.specialLanded=false;
     b.shapeDuration=Math.max(.25,2*b.vy/9.81);
     if(b.specialEffect==='strike' || b.specialEffect==='lightning'){
       const speed=Math.hypot(b.vx,b.vy,b.vz);
@@ -128,6 +210,11 @@ export function ballMotion(base){
       const theta=Math.atan2(b.vy,flat)+Math.max(-1,Math.min(1,options.loft))*8*Math.PI/180;
       b.vx=Math.sin(aim)*v*Math.cos(theta);b.vz=Math.cos(aim)*v*Math.cos(theta);b.vy=v*Math.sin(theta);
     }
+    if(options.launchSurface && club!=='putter' && !b.specialEffect)applyLieLaunch(b,aim,options.launchSurface);
+    // From the address camera, screen-right is (-cos(aim), sin(aim)).
+    // The underlying integrator's positive curvature accelerates to the left.
+    b.screenCurve=options.screenCurve===true;
+    if(b.screenCurve)b.curve=-b.curve;
     if(options.shocked){b.vx*=.48;b.vy*=.48;b.vz*=.48;b.shocked=true;}else delete b.shocked;
     return b;
   }
@@ -139,10 +226,11 @@ export function ballMotion(base){
     if(b.sections && !rolling && !b.bounces){
       const section=Math.min(b.sections.length-1,Math.floor(b.airTime/b.shapeDuration*b.sections.length));
       const [lateral,vertical]=b.sections[section];
-      b.curve=lateral*5;
+      b.curve=lateral*(b.screenCurve?-5:5);
       b.vy+=vertical*2.2*dt;
     }
     if(!rolling && !b.bounces){
+      if(b.sandWedgeAir)sandWedgeAir(b,dt);
       if(b.statusEffect==='haunt')b.curve=(b.sections?b.curve:0)+2;
       if(b.statusEffect==='egg')b.curve=(b.sections?b.curve:0)+3*Math.sin(b.time*7);
       if((b.specialEffect==='strike'||b.specialEffect==='lightning') && vy<0){
@@ -150,8 +238,8 @@ export function ballMotion(base){
         b.vx*=brake;b.vz*=brake;b.vy-=11*dt;
       }
     }
-    if(rolling && b.shortGreenPutt && lieCode(surface(x,z))===1 && !frozen?.(x,z)){
-      stepShortGreenPutt(b,ground,dt);
+    if(rolling && (b.shortGreenPutt || b.dryWedgeRoll) && lieCode(surface(x,z))===1 && !frozen?.(x,z)){
+      stepDryGreenRoll(b,ground,dt);
     }else{
       base.step(b,(px,pz)=>ground(px,pz)+centreCorrection,noCup,dt,(px,pz)=>lieCode(surface(px,pz)));
     }
@@ -262,10 +350,11 @@ export function ballMotion(base){
       b.x=cup.x;b.z=cup.z;b.y=floor+ballRadius;b.mode='holed';b.vx=b.vy=b.vz=0;
     }
   }
-  function deflectPartner(ball,other,landed,heading){
+  function deflectPartner(ball,other,landed,heading,seat){
     const kind=ball.specialEffect,along=kind==='stinger';
     if(!along && !(landed && ['strike','egg','star','haunt','fruit','skipper'].includes(kind)))return null;
-    if(ball.partnerHit || !other.strokes || other.mode!=='rest')return null;
+    const hit=seat===undefined?ball.partnerHit:(ball.partnerSeats&(1<<seat))!==0;
+    if(hit || !other.strokes || other.mode!=='rest')return null;
     const dx=other.x-ball.x,dz=other.z-ball.z,radius=along?2.5:12;
     const distance=Math.hypot(dx,dz);
     if(distance>=radius || Math.abs(ball.y-other.y)>radius)return null;
@@ -278,6 +367,24 @@ export function ballMotion(base){
     return moving;
   }
   return {launch,step,deflectPartner,lieFor:id=>base.lieFor(lieCode(id)),shotDeviation:(power,id,...args)=>base.shotDeviation(power,lieCode(id),...args)};
+}
+
+// Each ordinary opponent ball keeps its settled lie until its own displacement
+// is replayed or finishes. Original guide messages 1389–1405 describe impacts
+// and path shots affecting balls throughout the area they reach.
+export function displaceOpponents(players,active,donor,pending,strike,multiple){
+ if(!multiple && (pending || donor.partnerHit))return pending;
+ for(let seat=0;seat<players.length;seat++){
+  const ball=players[seat],bit=1<<seat;
+  if(seat===active || !ball.strokes || ball.mode!=='rest' || (donor.partnerSeats&bit))continue;
+  const moving=strike(ball,seat);if(!moving)continue;
+  pending??=new Map();
+  pending.set(seat,{origin:{...ball,nextEffect:moving.nextEffect},acc:0});
+  players[seat]=moving;
+  donor.partnerHit=true;donor.partnerSeats=(donor.partnerSeats??0)|bit;
+  if(!multiple)break;
+ }
+ return pending;
 }
 
 export function waterSurface(water,size,x,z,gridHeight){

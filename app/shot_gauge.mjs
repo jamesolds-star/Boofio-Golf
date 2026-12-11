@@ -1,9 +1,10 @@
 // The native shot_ui plane and its foreground symbols share one visible canvas.
 // Static mesh bakes and the charged painting are retained offscreen.
 import * as distanceLabels from './hole_distance.mjs';
+import {gameFrame,onGameResize} from './render_resolution.mjs';
 const formatGolfDistance=distanceLabels.formatGolfDistance??((world,unit)=>Math.round(unit==='m'?world:world/(unit==='ft'?.3048:.9144))+' '+unit);
 const canvas=document.querySelector('#shotGauge'),screen=canvas.getContext('2d');
-const [checker,neutral,fill,riskZone,marker,symbols]=await Promise.all(['body','neutral','fill','risk','marker','symbols'].map(async name=>{
+const [checker,neutral,fill,riskZone,marker,symbols,frame]=await Promise.all(['body','neutral','fill','risk','marker','symbols','frame'].map(async name=>{
  const image=new Image();image.src='/gauge/'+name+'.png';await image.decode();return image;
 }));
 const surface=()=>document.createElement('canvas');
@@ -15,6 +16,11 @@ new ResizeObserver(([entry])=>{
  cssWidth=entry.contentRect.width;cssHeight=entry.contentRect.height;
  if(lastInputs)drawShotGauge(lastInputs);
 }).observe(canvas);
+onGameResize(()=>{
+ const bounds=canvas.getBoundingClientRect();
+ cssWidth=bounds.width;cssHeight=bounds.height;
+ if(lastInputs)drawShotGauge(lastInputs);
+});
 if(document.fonts && !document.fonts.check('15px Logona')){
  document.fonts.load('15px Logona').then(()=>{
   labels.clear();oldStatic=oldState='';
@@ -35,14 +41,21 @@ function labelTile(value){
  return labels.get(value);
 }
 export function prepareDriverLabels(yards){
- if(Number.isInteger(yards)){labelTile(yards+' yd');labelTile(Math.floor(yards/2)+' yd');}
+ if(Number.isInteger(yards)){labelTile(yards+' yd');labelTile(driverMidpoint(yards)+' yd');}
+}
+// Native driver range is calculated in float metres before the gauge converts
+// to display units. The 211 yd Luigi driver reads 106 halfway, Bowser Jr. 215/107.
+function driverMidpoint(yards){
+ const metres=Math.fround(Math.fround(.9144)*yards);
+ return Math.round(Math.fround(metres*.5*Math.fround(1/.9144)));
 }
 function shapeFrames(sections,phase){
  if(sections!==lastSections){lastSections=sections;arrows=[];}
  const now=performance.now();
  return (sections??[]).map(([x,y],i)=>{
   const tier=Math.min(3,Math.ceil(Math.hypot(x,y)*3));
-  if(arrows[i]?.tier!==tier)arrows[i]={tier,started:now};
+  if(!arrows[i]?.tier||!tier)arrows[i]={tier,started:now};
+  else arrows[i].tier=tier;
   return tier?Math.min(10*tier-1,phase==='shape'?Math.floor((now-arrows[i].started)*.06):10*tier-1):-1;
  });
 }
@@ -67,11 +80,24 @@ function chargedStrips(){
 }
 const strips=chargedStrips();
 
+// gaugeWave__gaugeWave_mt uses an opaque white sampler and a separate
+// animated material mask (v4 0x34af54). Measured at 720p on the Dunes
+// 6I, its fade takes 51–53 px of a 516 px scale, independent of power.
+const waveMaterial=surface();waveMaterial.width=2;waveMaterial.height=128;
+const wavePen=waveMaterial.getContext('2d'),waveMask=wavePen.createLinearGradient(0,0,0,128);
+for(const [offset,alpha] of [[0,.72],[.07,.72],[.20,.66],[.40,.53],[.64,.32],[.84,.14],[.98,.02],[1,0]]){
+ waveMask.addColorStop(offset,'rgba(255,255,255,'+alpha+')');
+}
+wavePen.fillStyle=waveMask;wavePen.fillRect(0,0,2,128);
+
 // The 720p v4 putt has 8.7 px squares across a 24 px tube. A 44 x 44
 // crop from greenCheker_mt is one full period, with two 22-pixel cells.
 const checkTile=surface();checkTile.width=44;checkTile.height=44;
 checkTile.getContext('2d').drawImage(checker,90,8,44,44,0,0,44,44);
-const checkPlane=surface();checkPlane.width=61;checkPlane.height=1320;
+// The design samples thirty repetitions. Two native rows suffice for linear
+// sampling across the wrap on curved strips.
+const checkerSpan=30*checkTile.height;
+const checkPlane=surface();checkPlane.width=61;checkPlane.height=2*checkTile.height;
 const checkCtx=checkPlane.getContext('2d');
 checkCtx.translate(checkPlane.width/2,checkPlane.height);
 checkCtx.fillStyle=checkCtx.createPattern(checkTile,'repeat');
@@ -85,7 +111,7 @@ export function drawShotGauge(inputs){
  const level=Math.min(1,Math.max(0,phase==='ready'?0:phase==='meter'?power:locked));
  const settled=['shape','swing','moving','result'].includes(phase),shaping=phase==='shape';
  const frames=shapeFrames(sections,phase);
- const w=Math.max(1,Math.round(cssWidth*devicePixelRatio)),h=Math.max(1,Math.round(cssHeight*devicePixelRatio));
+ const w=Math.max(1,Math.round(cssWidth*gameFrame.ratio)),h=Math.max(1,Math.round(cssHeight*gameFrame.ratio));
  const staticKey=[w,h,putt,puttFeet,driverYards,displayUnit,reach,bend,risk,addressLie,capacity].join('|');
  const greenKey=green.map(([a,b])=>Math.round(a*h)+'-'+Math.round(b*h)).join('/');
  const key=[staticKey,greenKey,Math.round(pin*h),phase,abbreviatedShape,Math.round(level*h),frames.join(),sections?.flat().join(),shaping?Math.round(sweep*h):0,shift,landed].join('|');
@@ -100,7 +126,8 @@ export function drawShotGauge(inputs){
  const wing=rough?32:addressLie===0?14:addressLie===5?26:risk*(risk>.3?72:54);
  // Bowser Jr.'s charge is flat near the base. The incline increases with
  // height through the half-power mark, well before the short red zone.
- const tilt=t=>putt?0:Math.max(0,.6169*t-.1165)+bend*1.56/(.70*height)*Math.max(0,(t-.30)/.70)**.56;
+ const curveSlope=t=>bend*1.56/(.70*height)*Math.max(0,(t-.30)/.70)**.56;
+ const tilt=t=>putt?0:Math.max(0,.6169*t-.1165)+curveSlope(t);
  const wingWidth=t=>{
   if(!riskDepth)return 0;
   const progress=Math.max(0,Math.min(1,(t-1+riskDepth)/riskDepth));
@@ -121,14 +148,39 @@ export function drawShotGauge(inputs){
   for(let i=samples;i>=0;i--)ctx.lineTo(...rim(a+(b-a)*i/samples,right));
   ctx.closePath();
  }
- function texture(ctx,im,sourceWidth,sourceHeight,sx,sy){
+ function texture(ctx,im,sourceWidth,sourceHeight,sx,sy,minY,maxY){
   // Checker texels follow the same centreline and transverse transform
   // as the border, clipped green section and charged strips.
-  if(!bend && putt){ctx.drawImage(im,sx,sy,sourceWidth,sourceHeight,baseX-half,top,2*half,height);return;}
-  for(let i=0;i<height;i+=2){
+  if(!bend && putt){
+   ctx.save();ctx.translate(baseX-half,top);ctx.scale(2*half/sourceWidth,height/sourceHeight);ctx.translate(0,-sy);
+   ctx.fillStyle=ctx.createPattern(im,'repeat-y');ctx.fillRect(0,sy,sourceWidth,sourceHeight);ctx.restore();return;
+  }
+  // Only strips touching a green clip can contribute. Include the transverse
+  // tilt, the antialias fringe and the short overlap between adjoining strips.
+  const fringe=half*(.6169+Math.abs(curveSlope(1)))+2*500/h+3;
+  const first=Math.max(0,2*Math.floor((minY-top-fringe)/2));
+  const end=Math.min(height,maxY-top+fringe);
+  for(let i=first;i<end;i+=2){
    const dy=Math.min(2,height-i),t=1-(i+dy/2)/height,cx=x(t),s=tilt(t);
    ctx.save();ctx.transform(1,s,0,1,0,-cx*s);
-   ctx.drawImage(im,sx,sy+i/height*sourceHeight,sourceWidth,dy/height*sourceHeight,cx-half,top+i,half*2,dy+.4);ctx.restore();
+   const row=(sy+i/height*sourceHeight)%checkTile.height;
+   ctx.drawImage(im,sx,row,sourceWidth,dy/height*sourceHeight,cx-half,top+i,half*2,dy+.4);ctx.restore();
+  }
+ }
+ function nativeFrame(ctx){
+  // The bottom two white texels sit beyond the orange/cyan zero-power stripe.
+  const sourceTop=56,sourceHeight=bottom-sourceTop,targetTop=putt?50:56,targetHeight=bottom+1.5-targetTop;
+  for(let row=0;row<targetHeight;row+=2){
+   const dy=Math.min(2,targetHeight-row),t=1-(row+dy/2)/targetHeight;
+   const sy=sourceTop+row*sourceHeight/targetHeight,sh=dy*sourceHeight/targetHeight;
+   const slope=tilt(t),curve=curveSlope(t),center=x(t);
+   ctx.save();
+   // Across the frame, y must rise/fall with the very same transverse tilt
+   // as the fill. Along its height, x follows the curved centreline.
+   const rowCenter=targetTop+row+dy/2;
+   ctx.transform(1,slope,-curve,1,center-baseX+curve*rowCenter,-slope*baseX);
+   ctx.drawImage(frame,0,sy,162,sh,0,targetTop+row,162,dy+.35);
+   ctx.restore();
   }
  }
  const newGeometry=oldStatic!==staticKey;
@@ -156,13 +208,15 @@ export function drawShotGauge(inputs){
   band(base,0,1);base.save();base.clip();base.globalAlpha=.68;base.drawImage(neutral,91,700,42,16,0,0,162,500);base.restore();
   if(green.length){
    base.save();const clip=new Path2D();
+   let minY=Infinity,maxY=-Infinity;
    for(const [a,b] of green){
     const points=[];for(let i=0;i<=24;i++)points.push(rim(a+(b-a)*i/24,-half));
     for(let i=24;i>=0;i--)points.push(rim(a+(b-a)*i/24,half));
+    for(const point of points){minY=Math.min(minY,point[1]);maxY=Math.max(maxY,point[1]);}
     clip.moveTo(...points[0]);for(const point of points.slice(1))clip.lineTo(...point);clip.closePath();
    }
-   base.clip(clip);const sourceHeight=checkPlane.height*height/(bottom-50);
-   texture(base,checkPlane,checkPlane.width,sourceHeight,0,checkPlane.height-sourceHeight);base.restore();
+   base.clip(clip);const sourceHeight=checkerSpan*height/(bottom-50);
+   texture(base,checkPlane,checkPlane.width,sourceHeight,0,checkerSpan-sourceHeight,minY,maxY);base.restore();
   }
  }
  if(newGeometry){
@@ -173,10 +227,10 @@ export function drawShotGauge(inputs){
    colour.fillStyle=putt?strip.blue:strip.amber;
    band(colour,0,1,strip.edge,half);colour.fill();
   }
-  // Draw the border once, above the fill and any checker segments.
-  band(overlay,0,1);overlay.lineWidth=1.55;overlay.strokeStyle='rgba(255,255,255,.98)';overlay.stroke();
+  // The original shot_ui flyer mesh owns the complete gauge outline.
+  line(overlay,.004,putt?'#00e4ff':'#ff8000',4);
+  nativeFrame(overlay);
   if(!putt)for(let i=1;i<capacity;i++)line(overlay,i/capacity,'rgba(255,255,255,.9)',1);
-  line(overlay,.004,putt?'#6fecff':'#ff9e12',3.3);
   const unit=displayUnit==='m'?'m':putt?'ft':'yd';
   const full=putt&&unit==='ft'&&puttFeet?puttFeet:!putt&&driverYards&&unit==='yd'?driverYards:null;
   function label(t,amount){
@@ -186,33 +240,30 @@ export function drawShotGauge(inputs){
    const width=62.3,height=21.6;
    overlay.drawImage(labelTile(text),baseX+44-width/2,y(t)+(putt?1:-2)-height/2,width,height);
   }
-  label(1,full);label(.5,Math.floor(full/2));
+  label(1,full);label(.5,!putt && full!=null?driverMidpoint(full):Math.floor(full/2));
  }
  resetLayer(screen,w,h);screen.drawImage(back,0,0,162,500);
  if(level){
   screen.save();band(screen,0,level);screen.clip();
   screen.drawImage(charged,0,0,162,500);
-  // Unskipped v4 shots turn red and carry a separate travelling white
-  // wave. The abbreviated Bonny drive stays amber through take-away.
+  // The whole active interval goes red. The independently moving white
+  // front travels from zero to the locked power. An unshaped interval
+  // returns to amber between the end of that rise and impact.
   const wave=shaping && sweep>0 && !abbreviatedShape;
-  if(!putt && !landed && (wave || (phase==='swing'&&!abbreviatedShape) || phase==='moving' || phase==='result')){
+  if(!putt && !landed && settled){
    screen.fillStyle='#ff3300';
-   const activeSegment=Math.min(capacity-1,Math.floor(level*sweep*capacity));
-   if(capacity===1 || !sections){screen.fillRect(0,0,162,500);}
-   else{
-    // split_ex01/02 and split_timing01–04 leave neighbouring sections amber.
-    sections.forEach(([horizontal,vertical],i)=>{
-     if(!(horizontal||vertical||wave&&i===activeSegment))return;
-     band(screen,i/capacity,Math.min(level,(i+1)/capacity));screen.fill();
-    });
+   const t=level*Math.min(1,sweep),activeSegment=Math.min(capacity-1,Math.floor(t*capacity));
+   if(phase==='moving'||phase==='result')screen.fillRect(0,0,162,500);
+   else for(let i=0;i<capacity&&i/capacity<level;i++){
+    const selected=sections?.[i];
+    if(!(wave&&i===activeSegment||selected?.some(v=>v!==0)&&(!shaping||wave)))continue;
+    band(screen,i/capacity,Math.min(level,(i+1)/capacity));screen.fill();
    }
    if(wave){
-    const t=level*Math.min(1,sweep),frontY=y(t),length=height*.10,s=tilt(t);
-    band(screen,activeSegment/capacity,Math.min(level,(activeSegment+1)/capacity));screen.clip();
+    const s=tilt(t);
+    band(screen,Math.max(0,t-.10),t);screen.clip();
     screen.transform(1,s,0,1,0,-x(t)*s);
-    const light=screen.createLinearGradient(0,frontY,0,frontY+length);
-    light.addColorStop(0,'rgba(255,255,255,.72)');light.addColorStop(.07,'rgba(255,255,255,.71)');light.addColorStop(1,'rgba(255,255,255,0)');
-    screen.fillStyle=light;screen.fillRect(0,frontY,162,length);
+    screen.drawImage(waveMaterial,0,y(t),162,height*.10);
    }
   }
   screen.restore();
@@ -221,8 +272,12 @@ export function drawShotGauge(inputs){
   sections.forEach(([sx,sy],i)=>{
    if(!sx&&!sy)return;
    const mid=(i/capacity+Math.min(level,(i+1)/capacity))/2;
+   // The source sheet preserves the joint origin. Power 1 and 2 grow
+   // lower on that plane. Centre their visible chevrons like intent_v1–v3
+   // before rotating, or a horizontal input lands on the edge of the rail.
+   const tier=arrows[i].tier,centreY=[0,63,55,48][tier];
    screen.save();screen.translate(x(mid),y(mid));screen.rotate(Math.atan2(sx,sy));
-   screen.drawImage(symbols,frames[i]*96,(arrows[i].tier-1)*96,96,96,-21,-21,42,42);screen.restore();
+   screen.drawImage(symbols,frames[i]*96,(tier-1)*96,96,96,-21,-centreY*42/96,42,42);screen.restore();
   });
  }
  if(level>0 && !putt){

@@ -116,6 +116,7 @@ export function courseMaterial(terrain,albedo,materialData,patch){
   // Rough dielectric ground receives the course lamps, hemispherical fill and
   // shadow maps. The scene reflection probe is for polished scenery and clubs.
   const m=new T.MeshPhongMaterial({specular:new T.Color(.025,.025,.025),side:T.FrontSide});
+  const bonny=terrain.c.id==='course01';
   // On Bonny, direct source radiance with a linear-to-display transfer is the
   // closest measured path on both held-out fairway and bunker interiors.
   if(terrain.groundSun)m.toneMapped=false;
@@ -268,23 +269,28 @@ export function courseMaterial(terrain,albedo,materialData,patch){
       // Native height sets small-scale occlusion. Keep the sunlit bed's mean
       // separate from its grain contrast (the mean sand height is 202/255).
       diffuseColor.rgb*=groundColor*(1.-nearDetail*surfaceData.a*.27);
-    `).replace('#include <lights_phong_fragment>',`#include <lights_phong_fragment>
+    `).replace('#include <shadowmap_pars_fragment>',`#include <shadowmap_pars_fragment>
+      float landscapeVisibility(vec3 point){
+        vec2 texel=1./vec2(textureSize(landscapeMap,0));
+        float visibility=0.;
+        for(int i=0;i<4;i++){
+          vec2 uv=point.xy+(vec2(i%2,i/2)-.5)*texel;
+          visibility+=.25*step(point.z-.00045,unpackRGBAToDepth(texture2D(landscapeMap,uv)));
+        }
+        return visibility;
+      }`)
+      .replace('#include <lights_phong_fragment>',`#include <lights_phong_fragment>
         float rough=max(.18,surfaceData.b);
         material.specularShininess=max(1.,2./pow(rough,4.)-2.);
       `)
       .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
         ${terrain.groundSun?'reflectedLight.directDiffuse*='+terrain.groundSun.toFixed(8)+';':''}
-        vec3 shadowPoint=(landscapeProjection*vec4(groundPos,1.)).xyz;
+        ${bonny?'':`vec3 shadowPoint=(landscapeProjection*vec4(groundPos,1.)).xyz;
         float distant=smoothstep(23.,35.,distance(groundPos.xz,nearShadowCentre.xz));
         if(distant>0. && all(greaterThan(shadowPoint,vec3(0.))) && all(lessThan(shadowPoint,vec3(1.)))){
-          vec2 texel=1./vec2(textureSize(landscapeMap,0));
-          float visibility=0.;
-          for(int i=0;i<4;i++){
-            vec2 uv=shadowPoint.xy+(vec2(i%2,i/2)-.5)*texel;
-            visibility+=.25*step(shadowPoint.z-.00045,unpackRGBAToDepth(texture2D(landscapeMap,uv)));
-          }
+          float visibility=landscapeVisibility(shadowPoint);
           reflectedLight.directDiffuse*=mix(1.,visibility,distant*.84);
-        }`)
+        }`}`)
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
         vec3 east=mat3(viewMatrix)*vec3(1.,0.,0.);
         vec3 tangent=normalize(east-normal*dot(east,normal));
@@ -292,6 +298,26 @@ export function courseMaterial(terrain,albedo,materialData,patch){
         vec2 ripple=(surfaceData.rg*2.-1.)*mix(.52,1.05,nearDetail)*(1.+.35*sand);
         normal=normalize(normal+tangent*ripple.x+bitangent*ripple.y);
       `);
+    if(bonny){
+      // Crossfade the two visibilities before lighting. On hills, distance in
+      // the shadow camera's own projection keeps the overlap inside its map.
+      shader.fragmentShader=shader.fragmentShader.replace('void main() {',`
+        #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+        float bonnySunShadow(sampler2D map, vec2 size, float strength, float bias, float radius, vec4 coord){
+          vec3 nearPoint=coord.xyz/coord.w;
+          vec2 edge=abs(nearPoint.xy*2.-1.);
+          float distant=smoothstep(.62,.9,max(edge.x,edge.y));
+          vec3 farPoint=(landscapeProjection*vec4(groundPos,1.)).xyz;
+          if(distant==0. || any(lessThanEqual(farPoint,vec3(0.))) || any(greaterThanEqual(farPoint,vec3(1.))))
+            return getShadow(map,size,strength,bias,radius,coord);
+          float baked=mix(1.,landscapeVisibility(farPoint),.84);
+          if(distant==1.)return baked;
+          return mix(getShadow(map,size,strength,bias,radius,coord),baked,distant);
+        }
+        #endif
+        void main() {`).replace('#include <lights_fragment_begin>',T.ShaderChunk.lights_fragment_begin.replace(
+          'getShadow( directionalShadowMap[ i ],','bonnySunShadow( directionalShadowMap[ i ],'));
+    }
   };
   m.customProgramCacheKey=()=>['native-ground',terrain.c.id,patch?'near':'far',terrain.capMask?'caps':'uncut',terrain.mowingAxes?'mown':'plain'].join('-');
   return m;

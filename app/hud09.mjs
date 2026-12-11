@@ -25,7 +25,7 @@ export async function bindPortrait(id,target,data,url,isCurrent=()=>true,binding
   target.src=src;target.hidden=false;return true;
  }catch{return false;}
 }
-export function setupClubList(onSelect){const select=el('club'),list=el('clubList');list.replaceChildren();for(const op of select.options){const btn=document.createElement('button');btn.type='button';btn.dataset.club=op.value;btn.textContent=op.textContent;btn.onclick=()=>{if(select.disabled)return;select.value=op.value;select.dispatchEvent(new Event('change'));onSelect?.();};list.append(btn);}}
+export function setupClubList(onSelect){const select=el('club'),list=el('clubList');lastClubState='';list.replaceChildren();for(const op of select.options){const btn=document.createElement('button');btn.type='button';btn.dataset.club=op.value;btn.textContent=op.textContent;btn.onclick=()=>{if(select.disabled)return;select.value=op.value;select.dispatchEvent(new Event('change'));onSelect?.();};list.append(btn);}}
 export function hudText(node,value){
   const text=String(value);
   if(node.textContent!==text)node.textContent=text;

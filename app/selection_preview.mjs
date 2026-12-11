@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {gameFrame} from './render_resolution.mjs';
 import {selectCostume} from './fidelity.mjs';
 
 import {bindGolferMaterials,applyEyeMotion} from './golfer_materials.mjs';
@@ -44,11 +45,12 @@ export function golferPreview(loader,manifest,url,renderer,root,bindings){
   }
   function render(selection,dt){
     const canvas=renderer.domElement;
+    const {width:frameWidth,height:frameHeight}=gameFrame;
     if(!selection){
       clearTimeout(pending);requested='';actors=[];
       if(canvas.parentElement===root){
         document.body.append(canvas);canvas.classList.remove('selectionModel');
-        renderer.setScissorTest(false);renderer.setViewport(0,0,innerWidth,innerHeight);renderer.setClearColor(0x000000,1);
+        renderer.setScissorTest(false);renderer.setViewport(0,0,frameWidth,frameHeight);renderer.setClearColor(0x000000,1);
       }
       return;
     }
@@ -71,13 +73,13 @@ export function golferPreview(loader,manifest,url,renderer,root,bindings){
     for(const [i,entry] of actors.entries()){
       if(!entry)continue;
       const width=1528/actors.length;
-      const left=Math.round(innerWidth*(392+width*i)/1920),right=Math.round(innerWidth*(392+width*(i+1))/1920);
-      renderer.setViewport(left,0,right-left,innerHeight);renderer.setScissor(left,0,right-left,innerHeight);
-      camera.aspect=(right-left)/innerHeight;camera.position.copy(entry.centre);camera.position.z+=entry.height*2.8;
+      const left=frameWidth*(392+width*i)/1920,right=frameWidth*(392+width*(i+1))/1920;
+      renderer.setViewport(left,0,right-left,frameHeight);renderer.setScissor(left,0,right-left,frameHeight);
+      camera.aspect=(right-left)/frameHeight;camera.position.copy(entry.centre);camera.position.z+=entry.height*2.8;
       camera.lookAt(entry.centre);camera.far=entry.height*12;camera.updateProjectionMatrix();
       scene.add(entry.model);renderer.render(scene,camera);scene.remove(entry.model);
     }
-    renderer.setScissorTest(false);renderer.setViewport(0,0,innerWidth,innerHeight);
+    renderer.setScissorTest(false);renderer.setViewport(0,0,frameWidth,frameHeight);
   }
   // Transfer ownership after leaving character selection. Unbinding the preview
   // mixer restores the model's authored pose before the gameplay mixer starts.

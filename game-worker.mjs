@@ -1,10 +1,8 @@
 import build from './routes.json' with {type:'json'};
-import {currentSession,activeRoom,clearCookie,admit,clientAddress,networkRole,stillCurrent,revoke,handleAccess} from './private-access.mjs';
-import {token,initialRound,commandAllowed,validResult,finishShot} from './room.mjs';
-const privateHeaders={'cache-control':'private, no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff'};
-const json=(value,status=200,headers={})=>Response.json(value,{status,headers:{...privateHeaders,...headers}});
-const fail=(message,status=400)=>json({error:message},status);
-const day=86400000;
+import {json,fail,publicMultiplayer,handleSession,protocol} from './private-access.mjs';
+import {roster,defaultRules,validRules,freezeHoles,token,initialRound,commandAllowed,validResult,resultPayload,sameResult,finishShot,advanceTurn} from './room.mjs';
+import {assetVersion} from './app/round_state.mjs';
+
 export function parseRange(input,size){
  if(!input)return null;const m=/^bytes=(\d*)-(\d*)$/.exec(input);if(!m||!m[1]&&!m[2])return false;
  const start=m[1]?Number(m[1]):Math.max(0,size-Number(m[2])),end=m[1]&&m[2]?Math.min(size-1,Number(m[2])):size-1;
@@ -49,32 +47,10 @@ async function asset(req,env,[key,size,mime,gzipKey,gzipBytes,storedEncoding]){
  if(content&&decode){content=content.pipeThrough(new DecompressionStream('gzip'));if(range)content=sliceStream(content,range.offset,range.length);}
  return new Response(content,{status:range?206:200,headers:h,encodeBody:'manual'});
 }
-async function multiplayer(req,env,u){
- const p=u.pathname,socket=/^\/api\/rooms\/([0-9a-f]{48})\/socket$/.exec(p);
- if(!socket&&!['/api/network','/api/admit','/api/rooms','/api/active','/api/logout','/api/rooms/close'].includes(p))return fail('Unknown route',404);
- const peer=clientAddress(req),role=networkRole(peer,env);
- if(p==='/api/network')return req.method==='GET'?json({role}):fail('Method unavailable',405);
- if((socket?req.method!=='GET':req.method!=='POST')||req.headers.get('origin')!==u.origin)return fail('Same-origin room request required',403);
- if(!role)return fail('Online Golf is unavailable on this network.',403);
- if(!env.ROOMS)return fail('Online Golf is unavailable.',503);
- const session=await currentSession(req,env,peer,role);
- if(p==='/api/admit')return admit(env,peer,role,session,json);
- if(!session)return fail('Open Online Golf to continue.',401);
- const room=activeRoom(env,build.version);
- const send=path=>room.fetch('https://room/'+path,{method:'POST',body:JSON.stringify(session)});
- if(socket){
-  if(req.headers.get('upgrade')?.toLowerCase()!=='websocket'||u.searchParams.get('v')!==build.version)return fail('Reload to use the current room',403);
-  return room.fetch('https://room/socket',{headers:{upgrade:'websocket','x-room':socket[1],'x-identity':JSON.stringify(session)}});
- }
- if(p==='/api/logout'){await send('leave');await revoke(env,session);return json({ok:true},200,{'set-cookie':clearCookie});}
- if(p==='/api/active')return send('join');
- if(role!=='host')return fail('Owner seat required',403);
- return send(p==='/api/rooms'?'create':'close');
-}
 export default {async fetch(req,env){
  const u=new URL(req.url),p=u.pathname;
  if(p==='/api/release')return json({version:build.version,manifest:build.manifest});
- if(p.startsWith('/api/'))return multiplayer(req,env,u);
+ if(p.startsWith('/api/'))return publicMultiplayer(req,env,u,build);
  if(u.searchParams.has('dev'))return fail('Unknown route',404);
  if(!['GET','HEAD'].includes(req.method))return fail('Method unavailable',405);
  if(Object.hasOwn(build.routes,p)){
@@ -87,84 +63,236 @@ export default {async fetch(req,env){
  headers.set('referrer-policy','no-referrer');
  return new Response(response.body,{status:response.status,headers});
 }};
+
+const day=86400000,grace=90000,loadTimeout=120000,shotTimeout=45000,confirmWindow=3500;
+const publicMember=m=>({id:m.id,name:m.name,golfer:m.golfer,withdrawn:m.withdrawn});
 export class GolfRoom{
- constructor(ctx,env){this.ctx=ctx;this.env=env;ctx.blockConcurrencyWhile(async()=>{this.data=await ctx.storage.get('room');});}
+ constructor(ctx,env){
+  this.ctx=ctx;this.env=env;
+  ctx.blockConcurrencyWhile(async()=>{const record=await ctx.storage.get('room');this.data=record?.protocol===protocol?record:null;});
+ }
+ activeSocket(m){return this.ctx.getWebSockets(m.id).find(s=>s.readyState===1&&s.deserializeAttachment()?.connection===m.connection);}
+ connected(m){return !m.withdrawn&&!!this.activeSocket(m);}
+ closeMember(m,reason){for(const s of this.ctx.getWebSockets(m.id))if(s.readyState===1)s.close(1000,reason);}
+ async removeRoom(reason){
+  for(const m of this.data?.members??[])this.closeMember(m,reason);
+  this.data=null;await this.ctx.storage.delete('room');await this.ctx.storage.deleteAlarm();
+ }
  async save(touch=true){
-  const d=this.data;if(touch)d.until=Date.now()+day;
-  await this.ctx.storage.put('room',d);
-  const renewals=this.ctx.getWebSockets().filter(s=>s.readyState===1).map(s=>s.deserializeAttachment()?.renewAt).filter(Number.isFinite);
-  await this.ctx.storage.setAlarm(Math.min(d.until,...renewals,...d.seats.filter(Boolean).map(s=>s.expires)));
- }
- closeSeat(seat,reason){for(const s of this.ctx.getWebSockets(String(seat)))s.close(1000,reason);}
- async expire(){
   const d=this.data;if(!d)return;
-  if(d.until<=Date.now()){
-   this.closeSeat(0,'Room expired');this.closeSeat(1,'Room expired');this.data=null;await this.ctx.storage.delete('room');return;
+  if(touch)d.until=Date.now()+day;
+  d.revision++;await this.ctx.storage.put('room',d);
+  const deadlines=[d.until];
+  for(const m of d.members)if(!m.withdrawn){
+   deadlines.push(m.expires);if(m.offlineSince!==null)deadlines.push(m.offlineSince+grace);
   }
-  for(const [index,s] of d.seats.entries())if(s&&!await stillCurrent(this.env,s)){
-   this.closeSeat(index,'Sign in again');d.seats[index]=null;if(!d.round)d.ready[index]=false;
-  }
+  if(d.phase==='loading')deadlines.push(d.loadUntil);
+  if(d.pending){deadlines.push(d.pending.deadline);if(d.pending.confirmAt)deadlines.push(d.pending.confirmAt);}
+  await this.ctx.storage.setAlarm(Math.min(...deadlines));
  }
- async alarm(){
-  if(!this.data){await this.ctx.storage.deleteAll();return;}
-  if(this.data.version!==build.version)return;
-  for(const s of this.ctx.getWebSockets())if(s.deserializeAttachment()?.renewAt<=Date.now())s.close(1000,'Recheck network');
-  await this.expire();if(this.data){await this.save(false);this.broadcast();}
+ status(){
+  const d=this.data,online=d.members.map(m=>this.connected(m));
+  return {type:'state',id:d.id,protocol:d.protocol,version:d.version,manifest:d.manifest,assetVersion:d.assetVersion,epoch:d.epoch,
+   revision:d.revision,phase:d.phase,host:d.members.findIndex(m=>m.id===d.hostId),
+   participants:d.members.map(publicMember),online,golfers:d.members.map(m=>m.golfer),
+   ready:d.members.map(m=>d.phase==='lobby'?!!m.golfer:m.loaded),rematch:d.members.map(m=>m.rematch),
+   rules:d.rules,round:d.round,pending:d.pending?.command??null,resolver:d.pending?.resolver??null,
+   disputed:!!d.pending?.disputed,endReason:d.endReason??null,lastResult:d.lastResult??null};
  }
- async fetch(req){return this.ctx.blockConcurrencyWhile(()=>this.handle(req));}
- async handle(req){const p=new URL(req.url).pathname;
-  if(['/session','/issue','/revoke'].includes(p))return handleAccess(this.ctx,p,req);
-  await this.expire();
-  const identity=p==='/socket'?JSON.parse(req.headers.get('x-identity')):await req.json();
-  const seat=identity.role==='host'?0:1;
-  if(p==='/close'){if(this.data?.seats[0]?.sid!==identity.sid)return fail('Owner seat required',403);this.closeSeat(0,'Room expired');this.closeSeat(1,'Room expired');this.data=null;await this.ctx.storage.deleteAll();return json({ok:true});}
-  if(p==='/create'&&!this.data){
-   this.data={id:token(),version:build.version,epoch:0,seats:[identity,null],golfers:['mario','luigi'],ready:[false,false],rematch:[false,false],round:null,pending:null};
-   await this.save();return json({id:this.data.id},201);
-  }
+ broadcast(){
+  if(!this.data)return;
+  const state=this.status();
+  this.data.members.forEach((m,seat)=>{const s=this.activeSocket(m);if(s)s.send(JSON.stringify({...state,seat}));});
+ }
+ async geometry(rules){
+  const url='/assets/game_terrain_library/'+rules.course+'/course.json',route=build.routes[url];
+  if(!route)return null;
+  const r=await asset(new Request('https://internal'+url),this.env,route);
+  if(!r.ok)return null;
+  return freezeHoles(await r.json(),rules);
+ }
+ electHost(){
   const d=this.data;
-  if(!d)return p==='/join'?json({waiting:true}):fail('Room expired',404);
-  if(p==='/leave'){
-   if(d.seats[seat]?.sid===identity.sid){this.closeSeat(seat,'Signed out');d.seats[seat]=null;if(!d.round)d.ready[seat]=false;await this.save(false);this.broadcast();}
+  if(d.members.some(m=>m.id===d.hostId&&!m.withdrawn))return;
+  const next=d.members.find(m=>this.connected(m));d.hostId=next?.id??null;
+ }
+ end(reason){
+  const d=this.data;d.phase='results';d.endReason=reason;d.pending=null;
+  if(d.round)d.round.phase='complete';
+ }
+ withdraw(index,reason){
+  const d=this.data,m=d.members[index];if(!m||m.withdrawn)return;
+  this.closeMember(m,reason);m.connection=null;
+  if(d.phase==='lobby'){
+   d.members.splice(index,1);if(d.rules.format==='match'&&d.members.length!==2)d.rules.format='stroke';
+  }else{
+   m.withdrawn=true;m.offlineSince=null;
+   if(d.round)d.round.players[index].withdrawn=true;
+   if(d.pending?.command.player===index){d.pending=null;d.round.sequence++;d.epoch++;}
+   if(d.phase!=='results'&&d.members.filter(v=>!v.withdrawn).length<2)this.end('A participant withdrew. The round ended without assigning further strokes.');
+   else if(d.phase!=='results'&&d.round?.active===index){
+    const before=d.round.hole;advanceTurn(d.round,d.holes);this.holeProgress(before);
+   }
+  }
+  this.electHost();
+ }
+ beginLoading(){
+  const d=this.data;d.phase='loading';d.epoch++;d.loadUntil=Date.now()+loadTimeout;
+  d.members.forEach(m=>{m.loaded=false;m.rematch=false;});d.endReason=null;
+ }
+ holeProgress(before){
+  const d=this.data;
+  if(d.round.phase==='complete')d.phase='results';
+  else if(d.round.hole!==before)this.beginLoading();
+ }
+ loaded(){
+  const d=this.data;
+  if(d.phase==='loading'&&d.members.every(m=>m.withdrawn||m.loaded)&&d.members.filter(m=>!m.withdrawn).length>=2)d.phase='playing';
+ }
+ resolver(){
+  const d=this.data,host=d.members.findIndex(m=>m.id===d.hostId);
+  if(host>=0&&this.connected(d.members[host]))return host;
+  return d.members.findIndex(m=>this.connected(m));
+ }
+ settle(now){
+  const d=this.data,p=d.pending;if(!p)return false;
+  const prior=p.resolver;
+  if(prior<0||!this.connected(d.members[prior]))p.resolver=this.resolver();
+  const primary=p.reports[p.resolver],other=p.reports.filter((v,i)=>v&&i!==p.resolver&&!d.members[i].withdrawn);
+  if(primary){
+   const agreeing=other.find(v=>sameResult(primary,v));
+   if(agreeing||!other.length&&p.confirmAt&&now>=p.confirmAt){
+    const before=d.round.hole;
+    if(finishShot(d.round,p.command,primary,agreeing,d.holes)){
+     d.lastResult={sequence:p.command.sequence,seat:p.command.player,resolver:p.resolver,corroborated:!!agreeing,result:primary};
+     d.lastCommand=p.command;d.pending=null;
+     this.holeProgress(before);
+     return true;
+    }
+   }
+   p.disputed=other.length>0&&!agreeing;
+   if(p.disputed)p.confirmAt=null;
+   else if(!p.confirmAt)p.confirmAt=now+confirmWindow;
+  }else p.confirmAt=null;
+  if(now>=p.deadline){this.end(p.disputed?'The replay results disagreed. The shot was not scored.':'The shot could not be resolved before timeout. The shot was not scored.');return true;}
+  return prior!==p.resolver;
+ }
+ async timers(){
+  const d=this.data;if(!d)return false;const now=Date.now();
+  if(d.until<=now){await this.removeRoom('Room expired');return true;}
+  let changed=false;
+  for(let i=d.members.length-1;i>=0;i--){const m=d.members[i];
+   if(!m.withdrawn&&(m.expires<=now||m.offlineSince!==null&&m.offlineSince+grace<=now)){this.withdraw(i,'Seat expired');changed=true;}
+  }
+  if(!d.members.length){await this.removeRoom('Room expired');return true;}
+  if(d.phase==='loading'&&d.loadUntil<=now){
+   for(let i=0;i<d.members.length;i++)if(!d.members[i].loaded)this.withdraw(i,'Loading timed out');
+   this.loaded();changed=true;
+  }
+  return this.settle(now)||changed;
+ }
+ async alarm(){return this.ctx.blockConcurrencyWhile(async()=>{
+  if(!this.data){const s=await this.ctx.storage.get('session');if(s&&s.expires<=Date.now())await this.ctx.storage.delete('session');return;}
+  await this.timers();if(this.data){await this.save(false);this.broadcast();}
+ });}
+ async fetch(req){return this.ctx.blockConcurrencyWhile(()=>this.handle(req));}
+ async handle(req){
+  const path=new URL(req.url).pathname;
+  if(path.startsWith('/session/'))return handleSession(this.ctx,this.env,path.slice(9),req);
+  if(await this.timers()&&this.data){await this.save(false);this.broadcast();}
+  const identity=path==='/socket'?JSON.parse(req.headers.get('x-identity')):await req.json(),now=Date.now();
+  if(identity.expires<=now)return fail('Enter a display name to reconnect.',401);
+  if(path==='/create'&&!this.data){
+   this.data={id:identity.id,version:build.version,manifest:build.manifest,protocol,assetVersion,created:now,until:now+day,
+    phase:'lobby',epoch:0,revision:0,hostId:null,members:[],rules:{...defaultRules},round:null,pending:null};
+  }
+  const d=this.data;if(!d)return fail('This room is unknown or has expired.',404);
+  let seat=d.members.findIndex(m=>m.sid===identity.sid),m=d.members[seat];
+  if(path==='/leave'||path==='/close'){
+   if(path==='/close'){if(!m||m.id!==d.hostId)return fail('Only the room host can close it.',403);await this.removeRoom('Room closed');}
+   else if(m){this.withdraw(seat,'Left room');if(!d.members.length)await this.removeRoom('Room closed');else{await this.save();this.broadcast();}}
    return json({ok:true});
   }
-  if(p==='/join'||p==='/create'){
-   if(d.seats[seat]?.sid===identity.sid)return json({id:d.id});
-   if(d.seats[seat])return fail(seat===1?'The guest seat is occupied.':'The owner seat is open in another browser.',409);
-   this.closeSeat(seat,'Seat reconnected');d.seats[seat]=identity;await this.save();return json({id:d.id});
+  if(d.version!==build.version||d.assetVersion!==assetVersion)return fail('This room uses an earlier release. Leave it to create a new one.',409);
+  if(path==='/create'||path==='/join'){
+   if(path==='/create'&&d.members.length&&m?.id!==d.hostId)return fail('Room name already in use.',409);
+   if(!m){
+    if(d.phase!=='lobby')return fail('This room has already started.',409);
+    if(d.members.length>=4)return fail('This room is full.',409);
+    const golfer=['mario','luigi','peach','yoshi'].find(g=>!d.members.some(p=>p.golfer===g))??'mario';
+    m={id:token().slice(0,16),sid:identity.sid,name:identity.name,expires:identity.expires,golfer,withdrawn:false,loaded:false,rematch:false,offlineSince:now,connection:null};
+    d.members.push(m);if(!d.hostId)d.hostId=m.id;
+    if(d.members.length>2&&d.rules.format==='match')d.rules.format='stroke';
+   }
+   if(m.withdrawn)return fail('This seat has withdrawn from the round.',403);
+   await this.save();this.broadcast();return json({id:d.id},path==='/create'?201:200);
   }
-  if(p!=='/socket'||d.id!==req.headers.get('x-room'))return fail('Room expired',404);
-  if(d.seats[seat]?.sid!==identity.sid)return fail('Seat required',403);
-  this.closeSeat(seat,'Seat reconnected');
-  const [client,s]=Object.values(new WebSocketPair());this.ctx.acceptWebSocket(s,[String(seat)]);s.serializeAttachment({seat,sid:identity.sid,renewAt:Date.now()+300000});await this.save(false);this.broadcast();return new Response(null,{status:101,webSocket:client});
- }
- broadcast(){if(!this.data)return;const d=this.data,connections=this.ctx.getWebSockets().filter(s=>{const a=s.deserializeAttachment();return s.readyState===1&&d.seats[a.seat]?.sid===a.sid;}),online=[0,1].map(i=>connections.some(s=>s.deserializeAttachment().seat===i));
-  for(const s of connections)s.send(JSON.stringify({type:'state',version:d.version,epoch:d.epoch,seat:s.deserializeAttachment().seat,online,golfers:d.golfers,ready:d.ready,rematch:d.rematch,round:d.round,pending:d.pending?.command??null,disputed:!!d.pending?.disputed}));
+  if(!m||m.withdrawn)return fail('Join this room first.',403);
+  if(path==='/member'){
+   if(m.name!==identity.name||m.expires!==identity.expires){m.name=identity.name;m.expires=identity.expires;await this.save(false);this.broadcast();}
+   return json({id:d.id,host:d.hostId===m.id});
+  }
+  if(path!=='/socket')return fail('Unknown room action',404);
+  this.closeMember(m,'Seat reconnected');
+  const [client,s]=Object.values(new WebSocketPair());m.connection=token();m.offlineSince=null;
+  this.ctx.acceptWebSocket(s,[m.id]);s.serializeAttachment({id:m.id,sid:m.sid,connection:m.connection,count:0,since:now});
+  this.electHost();await this.save();this.broadcast();return new Response(null,{status:101,webSocket:client});
  }
  async webSocketMessage(s,msg){return this.ctx.blockConcurrencyWhile(()=>this.message(s,msg));}
  async message(s,msg){
-  const d=this.data,info=s.deserializeAttachment(),seat=info.seat;
-  if(info.renewAt<=Date.now()){s.close(1000,'Recheck network');return;}
-  if(!d||d.until<=Date.now()||d.seats[seat]?.sid!==info.sid||!await stillCurrent(this.env,d.seats[seat])){s.close(1008,'Sign in again');return;}
-  const now=Date.now();if(!info.since||now-info.since>=1000){info.since=now;info.count=0;}
-  if((info.count=(info.count||0)+1)>18){s.close(1008,'Too many messages');return;}s.serializeAttachment(info);
-  if(!d||typeof msg!=='string'||msg.length>4096){s.close(1008,'Invalid message');return;}
-  let m;try{m=JSON.parse(msg);}catch{s.close(1008,'Invalid JSON');return;}
-  const reject=()=>s.send(JSON.stringify({type:'error',message:'Command rejected. Check turn and connection.'}));
-  if(!m||m.epoch!==d.epoch)return reject();
-  if(m.type==='ready'&&!d.round){
-   if(!['mario','luigi'].includes(m.golfer)||d.ready[1-seat]&&d.golfers[1-seat]===m.golfer)return reject();
-   d.golfers[seat]=m.golfer;d.ready[seat]=true;if(d.ready.every(Boolean))d.round=initialRound(d.golfers);
-  }else if(m.type==='shot'&&d.round&&!d.pending&&commandAllowed(d.round,m.command,seat)&&this.ctx.getWebSockets(String(1-seat)).some(p=>p.readyState===1)){
-   d.pending={command:m.command,reports:[null,null]};
-  }else if(m.type==='settled'&&d.pending&&m.sequence===d.pending.command.sequence&&validResult(d.round,d.pending.command,m.result)){
-   if(d.pending.reports[seat])return;d.pending.reports[seat]=m.result;
-   if(d.pending.reports.every(Boolean)){if(finishShot(d.round,d.pending.command,...d.pending.reports))d.pending=null;else d.pending.disputed=true;}
-  }else if(m.type==='rematch'&&d.round?.phase==='complete'){
-   d.rematch[seat]=true;if(d.rematch.every(Boolean)){d.epoch++;d.round=initialRound(d.golfers);d.rematch=[false,false];}
-  }else return reject();
+  if(await this.timers()&&this.data){await this.save(false);this.broadcast();}
+  const d=this.data,a=s.deserializeAttachment(),seat=d?.members.findIndex(p=>p.id===a.id),member=d?.members[seat],now=Date.now();
+  if(!member||member.withdrawn||member.sid!==a.sid||member.connection!==a.connection||member.expires<=now){s.close(1008,'Seat expired');return;}
+  if(d.version!==build.version){s.close(1000,'Game version changed');return;}
+  if(now-a.since>=1000){a.count=0;a.since=now;}
+  if(++a.count>18||typeof msg!=='string'||msg.length>4096){s.close(1008,'Invalid room message');return;}s.serializeAttachment(a);
+  let m;try{m=JSON.parse(msg);}catch{s.close(1008,'Invalid room message');return;}
+  const reject=message=>s.send(JSON.stringify({type:'error',message:message??'Command rejected. Check your turn and connection.'}));
+  const replay=()=>s.send(JSON.stringify({...this.status(),seat}));
+  if(!m||typeof m!=='object'||m.protocol!==undefined&&m.protocol!==protocol)return reject('Reload to use the current room protocol.');
+  if(m.epoch!==d.epoch){
+   if(m.type==='start'&&member.id===d.hostId&&d.phase!=='lobby'&&m.epoch===d.epoch-1)return replay();
+   return reject('The room changed. Use the latest turn.');
+  }
+  if(m.type==='select'&&d.phase==='lobby'&&roster.includes(m.golfer))member.golfer=m.golfer;
+  else if(m.type==='rules'&&d.phase==='lobby'&&d.hostId===member.id){
+   if(!m.rules||typeof m.rules!=='object')return reject('Choose valid Standard Golf rules.');
+   const rules={...d.rules,...m.rules};if(!validRules(rules,d.members.length))return reject('Choose valid Standard Golf rules.');
+   d.rules=rules;
+  }else if(m.type==='start'&&d.hostId===member.id){
+   if(d.phase==='loading'||d.phase==='playing')return replay();
+   if(!['lobby','results'].includes(d.phase)||d.members.filter(p=>this.connected(p)).length<2)return reject('Two connected players are required.');
+   if(d.phase==='results'&&d.members.some(p=>!p.withdrawn&&!p.rematch))return reject('All remaining players must choose Rematch.');
+   if(d.phase==='results')d.members=d.members.filter(p=>!p.withdrawn);
+   if(!validRules(d.rules,d.members.length))return reject('Choose valid Standard Golf rules.');
+   let holes;try{holes=await this.geometry(d.rules);}catch{}
+   if(!holes)return reject('The course could not load these tees and pins. Check the course setup and try again.');
+   d.holes=holes;d.round=initialRound(d.members.map(p=>p.golfer),d.rules,holes);d.lastResult=null;d.lastCommand=null;this.beginLoading();
+  }else if(m.type==='loaded'&&d.phase==='loading'){
+   if(m.version!==d.version||m.assetVersion!==d.assetVersion)return reject('Reload to use the same course and physics version.');
+   member.loaded=true;this.loaded();
+  }else if(m.type==='shot'&&d.phase==='playing'){
+   if((d.pending?.command?.player===seat&&JSON.stringify(d.pending.command)===JSON.stringify(m.command))||
+      (d.lastCommand?.player===seat&&JSON.stringify(d.lastCommand)===JSON.stringify(m.command)))return replay();
+   if(d.pending||!commandAllowed(d.round,m.command,seat))return reject();
+   d.pending={command:m.command,reports:d.members.map(()=>null),resolver:this.resolver(),disputed:false,deadline:now+shotTimeout,confirmAt:null};
+  }else if(m.type==='settled'&&d.phase==='playing'){
+   if(!d.pending&&d.lastResult?.sequence===m.sequence)return replay();
+   const p=d.pending;
+   if(!p||p.command.sequence!==m.sequence||!validResult(d.round,p.command,m.result))return reject();
+   if(p.reports[seat])return replay();
+   p.reports[seat]=resultPayload(m.result);this.settle(now);
+  }else if(m.type==='rematch'&&d.phase==='results')member.rematch=true;
+  else return reject();
   await this.save();this.broadcast();
  }
- webSocketClose(s,code,reason){try{s.close(code,reason);}catch{}this.broadcast();}
- webSocketError(){this.broadcast();}
+ async webSocketClose(s,code,reason){
+  try{s.close(code,reason);}catch{}
+  return this.ctx.blockConcurrencyWhile(async()=>{
+   const a=s.deserializeAttachment(),m=this.data?.members.find(p=>p.id===a?.id);
+   if(!m||m.connection!==a.connection||m.withdrawn)return;
+   m.offlineSince=Date.now();this.settle(Date.now());await this.save(false);this.broadcast();
+  });
+ }
+ webSocketError(s){return this.webSocketClose(s,1001,'Connection lost');}
 }

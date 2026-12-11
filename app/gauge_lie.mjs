@@ -29,6 +29,8 @@ export function gaugeBend(ground,x,z,aim,club){
  return Math.round(nativePixels*2)/2*162/192;
 }
 
+const greenSurfaceIds=Uint8Array.from({length:256},(_,id)=>lieCode(id)===1?1:0);
+
 // Walk the actual surface lattice. A boundary is the first crossing of a
 // texel edge, independent of frame rate or the length of the selected club.
 export function greenBands(terrain,x,z,aim,range,targetHole){
@@ -45,7 +47,7 @@ export function greenBands(terrain,x,z,aim,range,targetHole){
  let position=0,start=null;
  const bands=[];
  while(position<range && ix>=0 && iz>=0 && ix<n && iz<n){
-  let green=lieCode(terrain.rawSurface[(iz*n+ix)*4])===1;
+  let green=greenSurfaceIds[terrain.rawSurface[(iz*n+ix)*4]];
   if(green && membership){
    const m=membership.width;
    const index=Math.floor(iz*m/n)*m+Math.floor(ix*m/n);

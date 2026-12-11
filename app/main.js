@@ -2,34 +2,37 @@ import {online,sendRoom} from './online.mjs';
 import {releaseFruit,bombletsAt,touchBomblet,bombImpulse,inField,thunderPower} from './special_fields.mjs';
 import {makeSpecialField} from './special_visuals.mjs';
 import {formatGolfDistance,holeHeader} from './hole_distance.mjs';
-import {specialShots,shapeSections,controlScale,standardRatings,driverRangeRatio,currentRatings} from './standard_ratings.mjs';
-import {shotHaptics} from './pad_profiles.mjs';
-import {assetVersion,snapshot,shotCommand,acceptsShot} from './round_state.mjs';
+import {specialShots,shapeSections,controlScale,standardRatings,driverRangeRatio,currentRatings,standardClubs,additionalClubBases,standardBag,standardClubRange,addressClub,supportsHalfShot} from './standard_ratings.mjs';
+import {assigned,shotHaptics,ownerIndex,rawPads} from './pad_profiles.mjs';
+import {createTouchController} from './touch_controller.mjs';
+import {cpuCandidates,executeCpuShot,cpuProfile} from './cpu_golfer.mjs';
+import {assetVersion,greenVersion,usesStandardBag,usesWedgeRange,roundRatings,snapshot,shotCommand,acceptsShot} from './round_state.mjs';
 import {nativeTurf} from './turf.mjs';
 import {nativeFoliage} from './foliage.mjs';
 import {golferPreview} from './selection_preview.mjs';
 import {bindGolferMaterials,applyEyeMotion} from './golfer_materials.mjs';
 import {production,roster,shell,setup,shotCallout} from './shell.mjs';
-import {courseAmbience,scoreTheme,eventSound,prepareContact,shotCue,specialVoice,stopSpecialVoice} from './golf_audio.mjs';
+import {gameFrame,attachCourseView} from './render_resolution.mjs';
+import {courseAmbience,courseMusic,prepareCourseMusic,scoreTheme,eventSound,prepareContact,shotCue,specialVoice,stopSpecialVoice} from './golf_audio.mjs';
 import {assembleCourseObjects,visibleCourseObjects} from './course_objects.mjs';
-import {planCamera,drawPlan,resetPlan,zoomPlan,finderCamera,readFinder,tiltFinder,resetFinder} from './shot_plan.mjs';
+import {planCamera,drawPlan,resetPlan,zoomPlan,finderCamera,readFinder,tiltFinder,panFinder,steerFinder,resetFinder} from './shot_plan.mjs';
 import {latticeCentre,sphereCentre} from './ball_support.mjs';
-import {drawTravel,drawPinGuide,drawNativeHeader,drawNativeClubs,prepareClubMasks,renderFinder,playLayoutEvent} from './native_layout.mjs';
+import {drawTravel,drawPinGuide,drawNativeHeader,drawNativeClubs,prepareClubMasks,renderFinder,playLayoutEvent,nativeButtonIcon} from './native_layout.mjs';
 import {prepareDriverLabels} from './shot_gauge.mjs';
 import {gaugeReach,gaugeBend,greenBands,shapeHoldMs,shapeScaleMs,shapingDuration,shapingFraction} from './gauge_lie.mjs';
-import {puttSetting,puttRange,nextPuttRange,puttPower,puttFraction} from './putting.mjs';
-import {retainSkinPalette,setPuttPosture,prepareGrasp,updateGrasp,clubRig,compensateGripScale,fitPutterHands,containGrip,contactRotation,applyContactRotation} from './rig_fit.mjs';
+import {puttRanges,puttSetting,puttRange,nextPuttRange,puttPower,puttFraction} from './putting.mjs';
+import {retainSkinPalette,setPuttPosture,prepareGrasp,updateGrasp,prepareDriverGrips,updateGraspFit,driverStrikeMarkers,clubHeadSurface,closestFacePoint,headSphereClearance,clubRig,strikeFitClip,canShareGrip,wristOrientation,orientClubFromGrip,fitPutterHands,containGrip,contactRotation,applyContactRotation,clubSoleClearance} from './rig_fit.mjs';
 import {terrainFiltering,courseMaterial,terrainTiles,courseResponse,courseAlbedo,markUniformSurface,waterTriangles} from './terrain_material.mjs';
 import {pinCloth,addressCamera,courseSun,placeSun} from './presentation.mjs';
-import {matchStanding, personalBest, windPresets, windText} from './round.mjs';
+import {matchStanding, personalBest, windPresets, windStrengths, sampleWind, windText, windArrowAngle} from './round.mjs';
 import {buildingLoader,bindNpcPose,registerNpcStep,advanceNpcPoses,loadBonnyGallery,batchScenery,cameraObstacles,loadCoursePlants} from './scenery.mjs';
 import {indexPlatform} from './platform.mjs';
 import {controllerInput} from './controller.mjs';
 import * as T from 'three';
 import * as baseMotion from './physics.mjs';
-import {ballMotion,ballRadius,cupRadius,cupModelScale,cupFloorDepth,pinRadius,pinScaleXZ,pinScaleY,pinBaseOffset,cupEntryPose,cupFallDuration,lieCode} from './ball_motion.mjs';
+import {ballMotion,displaceOpponents,ballRadius,cupRadius,cupModelScale,cupFloorDepth,pinRadius,pinScaleXZ,pinScaleY,pinBaseOffset,cupEntryPose,cupFallDuration,lieCode} from './ball_motion.mjs';
 import {propCollision} from './prop_collision.mjs';
-const {CLUBS}=baseMotion;
+const CLUBS={...baseMotion.CLUBS,...additionalClubBases};
 const motion=ballMotion(baseMotion),{launch,lieFor,shotDeviation}=motion;
 function formatDistance(metres,precision=0){return formatGolfDistance(metres,setup.headerUnit==='m'?'m':'yd',precision);}
 function driverDistance(yards){return setup.headerUnit==='m'?formatDistance(yards*.9144):yards+' yd';}
@@ -49,7 +52,7 @@ function step(b,floor,cup,dt,surface){
 }
 import {waterPenalty,waterSurface} from './ball_motion.mjs';
 import {gridHeight,validHeight} from './terrain.mjs';
-import {nativeHeight,displayRadius,terrainSlope} from './stable_terrain.mjs';
+import {nativeHeight,terrainSlope} from './stable_terrain.mjs';
 import {supportShoes,prepareShoeSamples} from './shoe_support.mjs';
 import {addressGuide,BallTrail,cupFlash,contactBurst,sandSpray} from './shot_effects.mjs';
 import {readingGrid} from './reading_grid.mjs';
@@ -60,7 +63,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 const excluded=p=>/\/(coin|energyheart|victorystand|coin_?pattern[^/]*)\//i.test(p);
-const $=id=>document.getElementById(id), url=p=>'/assets/'+p.split('/').map(encodeURIComponent).join('/')+'?v=3262608e3844327f56a13a506fbefb29453251b55f4b5ae53153e7afbd070639';
+const $=id=>document.getElementById(id), url=p=>'/assets/'+p.split('/').map(encodeURIComponent).join('/')+'?v=f1024cbce0ec2f69bb5ad2752841e9b459aa1a0376d83903dd07e20e038b3c50';
 const scene=new T.Scene();
 scene.matrixAutoUpdate=false;
 scene.background=new T.Color(0xa9cde8);
@@ -76,7 +79,7 @@ sun.shadow.bias=-.00008;
 sun.shadow.normalBias=.012;
 scene.add(sun);
 scene.add(sun.target);
-const camera=new T.PerspectiveCamera(55,innerWidth/innerHeight,.1,15000);camera.position.set(100,90,100);const renderer=new T.WebGLRenderer({antialias:true,alpha:production});renderer.shadowMap.enabled=true;
+const camera=new T.PerspectiveCamera(55,gameFrame.width/gameFrame.height,.1,15000);camera.position.set(100,90,100);const renderer=new T.WebGLRenderer({antialias:true,alpha:production});renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=T.PCFSoftShadowMap;
 // Opaque coverage before alpha-tested leaf cards lets the tiled GPU reject
 // hidden fragments. Preserve group priorities, terrain layers and effect order.
@@ -90,14 +93,15 @@ function courseOpaqueOrder(a,b){
   a.renderOrder-b.renderOrder || a.z-b.z || a.material.id-b.material.id || a.id-b.id;
 }
 renderer.setOpaqueSort(courseOpaqueOrder);
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;renderer.setSize(innerWidth,innerHeight);document.body.append(renderer.domElement);
+attachCourseView(renderer,camera);
+renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
 // Outdoor environment approximation: avoids black metallic clubs without inventing native texture data.
 try{const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=512;const ctx=canvas.getContext('2d'),g=ctx.createLinearGradient(0,0,0,512);g.addColorStop(0,'#78b8f4');g.addColorStop(.43,'#d4e7f4');g.addColorStop(.50,'#e3e8df');g.addColorStop(.54,'#7d9768');g.addColorStop(1,'#303b24');ctx.fillStyle=g;ctx.fillRect(0,0,1024,512);const glare=ctx.createRadialGradient(730,150,2,730,150,150);glare.addColorStop(0,'#ffffff');glare.addColorStop(.09,'#fff7d4');glare.addColorStop(1,'rgba(255,255,255,0)');ctx.fillStyle=glare;ctx.fillRect(580,0,300,300);const tex=new T.CanvasTexture(canvas);tex.mapping=T.EquirectangularReflectionMapping;tex.colorSpace=T.SRGBColorSpace;const pmrem=new T.PMREMGenerator(renderer);scene.environment=pmrem.fromEquirectangular(tex).texture;scene.environmentIntensity=.60;tex.dispose();pmrem.dispose();}catch(e){console.warn('Environment reflection fallback',e);}
 const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;const loader=new GLTFLoader();
 if(document.documentElement.classList.contains('hosted'))loader.setMeshoptDecoder((await import('three/addons/libs/meshopt_decoder.module.js')).MeshoptDecoder);
 let world=new T.Group();world.matrixAutoUpdate=false;scene.add(world);let generation=0,placements=[]; let terrain=null;const sky=makeSky();scene.add(sky);let nativeAssets=[],nativeManifest={textures:[],sprites:[]},grassBlade=null,gridDot=null,gridLine=null,waterNormal=null,targetTexture=null,trailTexture=null;const textureLoader=new T.TextureLoader();
 try{nativeManifest=await(await fetchOK(url("runtime_native_09/manifest.json"))).json();}catch(e){try{nativeManifest=await(await fetchOK(url("runtime_native_08/manifest.json"))).json();}catch(e){console.info("Optional native textures not prepared",e.message);}}nativeAssets=nativeManifest.textures||[];
-const holeLengths=(await (await fetchOK('/terrain/hole-lengths.json')).json()).tables;
+const {tables:holeLengths,teeRoutes} = await (await fetchOK('/terrain/hole-lengths.json')).json();
 function currentHeader(){
  const slot=playingHole*5+(production?setup.tee:0),pin=production?setup.pin:0;
  if(terrain.c.id==='course01' && slot===1 && setup.headerUnit==='yd'){
@@ -149,6 +153,7 @@ const bunkerPrint=await nativeTexture('texture/divot.bin','divot_bunker');
 const [specialSmoke,frostSpark]=await Promise.all(['smoke_03','splash_quater'].map(name=>textureLoader.loadAsync('/effects/'+name+'.png')));
 const ballDisc=await nativeTexture('effect/clb/bll.bin','dummyball');
 const [trailEffect,flightSeats]=await Promise.all(['/effects/ball.json','/effects/flight-seats.json'].map(async path=>(await fetchOK(path)).json()));
+const minimapStrokeColours=flightSeats.map((seat,i)=>['#1464e8','#ef431f'][i]??new T.Color().fromArray(seat.boke).getStyle());
 const [seatStreak,seatGlow]=await Promise.all([flightSeats[0].ribbon,flightSeats[0].glow].map(name=>nativeTexture('effect/clb/bll.bin',name)));
 trailTexture=await nativeTexture('effect/clb/bll.bin',trailEffect.texture);
 const [impactMask,bounceGlare]=await Promise.all(['shock_vertical','glare_64'].map(name=>textureLoader.loadAsync('/effects/'+name+'.png')));
@@ -243,6 +248,12 @@ function prepareOpeningGreen(){
 async function load(){
  const id=$('scenes').value, warm=terrain?.c.id===id && !!loadedConfig;
  const beginning=performance.now(),g=++generation;
+ // A 17 m receiver targets the 4–5 pixel shadow edge measured at the Bonny tee.
+ // The original shadow retains roughly one fifth of the sunlit turf luminance.
+ const shadowExtent=id==='course01' ? 8.5 : 38;
+ sun.shadow.intensity=id==='course01' ? .905 : 1;
+ Object.assign(sun.shadow.camera,{left:-shadowExtent,right:shadowExtent,top:shadowExtent,bottom:-shadowExtent});
+ sun.shadow.camera.updateProjectionMatrix();
  sun.shadow.autoUpdate=true;
  if(terrain?.teePatch && terrain.teePatch.geometry!==terrain.patch?.mesh.geometry)terrain.teePatch.geometry.dispose();
  if(!warm && terrain?.rollingPatch && terrain.rollingPatch!==terrain.patch?.mesh.geometry)terrain.rollingPatch.dispose();
@@ -531,10 +542,13 @@ o.traverse(m=>{
 };
 const clubMasks=prepareClubMasks(Object.entries(assetBindings)
  .filter(([key,entry])=>key.startsWith('club:') && entry.file).map(([,entry])=>url(entry.file)));
+// Extract action glyphs during loading. Reading the Y icon back at the first
+// wedge address used to stall the incoming frame.
+const shotGlyphs=production?Promise.all(['nx_a','nx_b','nx_x','nx_y','lstick_all'].map(nativeButtonIcon)):null;
 const jobs=Array.from({length:4},worker);
 const sceneryReady=Promise.all(jobs).then(()=>performance.measure('course-scenery',{start:sceneryStart}));
 const overlapModels=Boolean(online.id&&terrain);
-await Promise.all([sceneryReady,overlapModels?prepareModels():null,clubMasks]); if(terrain){loadedConfig=config;coveredTees.push(...coverage);bakeLandscapeShadow(centre,terrain.c.cup[Number($('hole').value)*4+(production?setup.pin:0)].position);terrain.divot.value.x=1e10;if(!warm && config.procedural_placement.length)updatePlants=await loadCoursePlants(loader,url,world,id);shell.loadingProgress('Preparing golfers and clubs');if(!overlapModels)await prepareModels();await startPlay();}else $('developer').open=true;}catch(e){$('status').textContent=String(e);$('developer').open=true;}finally{
+await Promise.all([sceneryReady,overlapModels?prepareModels():null,clubMasks,shotGlyphs]); if(terrain){loadedConfig=config;coveredTees.push(...coverage);bakeLandscapeShadow(centre,terrain.c.cup[Number($('hole').value)*4+(production?setup.pin:0)].position);terrain.divot.value.x=1e10;if(!warm && config.procedural_placement.length)updatePlants=await loadCoursePlants(loader,url,world,id);shell.loadingProgress('Preparing golfers and clubs');if(!overlapModels)await prepareModels();await startPlay();}else $('developer').open=true;}catch(e){$('status').textContent=String(e);$('developer').open=true;}finally{
  if(production && shell.state==='loading'){
   if(players.length && $('panel').hidden){
    // Keep a reference to the putt program across range changes and holes.
@@ -594,14 +608,14 @@ await Promise.all([sceneryReady,overlapModels?prepareModels():null,clubMasks]); 
    }
    const teeStart=performance.now();prepareOpeningGreen();
    await prepareIncomingTee();performance.measure('incoming-tee',{start:teeStart});
-   flyoverStart=performance.now();const b=players[active];
+   const b=players[active];
+   holeFlyover=prepareFlyover(b);flyoverStart=performance.now();courseMusic(terrain.c.id);
    performance.measure(warm?'hole-warm':'hole-cold',{start:beginning,end:performance.now()});
-   shell.intro({elevation:Math.round(cup.y-b.y),wind:setup.wind,hole:playingHole+1,par:terrain.c.pars[playingHole],distance:currentHeader()});
+   shell.intro({elevation:Math.round(cup.y-b.y),wind:setup.wind,windSpeed:shotWind().speed,hole:playingHole+1,par:terrain.c.pars[playingHole],distance:currentHeader()});
   }else shell.error($('status').textContent.split('\n').at(-1));
  }
  $('load').disabled=false;$('load').textContent='Start new round';}}
-$('load').onclick=()=>{turnSequence=0;lastCommand=null;const loadEnergy=requestedReplayEnergy;requestedReplayEnergy=null;playback=requestedReplay;replayingRound=Boolean(playback);requestedReplay=null;playbackIndex=0;roundMode=$('mode').value;roundScores.clear();roundCourse='';roundPlayers=[$('p1').value,$('p2').value].filter(Boolean);round=roundPlayers.map(()=>0);energy=loadEnergy??roundPlayers.map(()=>75);load();};try{const ids=await(await fetchOK('/scenes')).json();for(const id of ids.filter(x=>/^course0[1-5]$|^course08$/.test(x)))$('scenes').add(new Option(id==='course01'?'Bonny Greens':id.replace('course0','Course '),id));$('scenes').value=ids.includes('course01')?'course01':ids[0];$('status').textContent=`${ids.length} scene manifests available. Native PNGs: ${nativeAssets.length}.`;const m=nativeEntry('texture/shotui.bin','target');if(m)document.documentElement.style.setProperty('--target-native',`url(${url(m.file)})`);const t=nativeEntry('texture/shotui.bin','arrow');if(t)document.documentElement.style.setProperty('--arrow-native',`url(${url(t.file)})`);}catch(e){$('status').textContent=String(e);}
-addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+$('load').onclick=()=>{turnSequence=0;lastCommand=null;const loadEnergy=requestedReplayEnergy;requestedReplayEnergy=null;playback=requestedReplay;replayingRound=Boolean(playback);requestedReplay=null;playbackIndex=0;roundMode=$('mode').value;roundScores.clear();roundCourse='';roundPlayers=production?[...setup.players]:[$('p1').value,$('p2').value].filter(Boolean);round=roundPlayers.map(()=>0);energy=loadEnergy??roundPlayers.map(()=>75);load();};try{const ids=await(await fetchOK('/scenes')).json();for(const id of ids.filter(x=>/^course0[1-5]$|^course08$/.test(x)))$('scenes').add(new Option(id==='course01'?'Bonny Greens':id.replace('course0','Course '),id));$('scenes').value=ids.includes('course01')?'course01':ids[0];$('status').textContent=`${ids.length} scene manifests available. Native PNGs: ${nativeAssets.length}.`;const m=nativeEntry('texture/shotui.bin','target');if(m)document.documentElement.style.setProperty('--target-native',`url(${url(m.file)})`);const t=nativeEntry('texture/shotui.bin','arrow');if(t)document.documentElement.style.setProperty('--arrow-native',`url(${url(t.file)})`);}catch(e){$('status').textContent=String(e);}
 // Shared-screen, two-player calibration gameplay.
 for(let i=0;i<18;i++)$('hole').add(new Option(`Hole ${i+1}`,i));
 let clubToken=0,clubBinding=null,impactTime=1.15,shotTelemetry=null;
@@ -611,20 +625,25 @@ const manifest=await (await fetchOK('./runtime_game_manifest.json')).json();
 for(const id of ['p1','p2'])for(const c of manifest.characters)$(id).add(new Option(c.id,c.id));$('p1').value='luigi';$('p2').value='mario';
 let shape=0,loft=0, spin=0, trail=null, trailPoints=[], shotOrigin=null, flightStart=0, resultHold=0, shotRecords=[], avatarOrigin=null;
 let energy=[75,75],openingEnergy=[75,75],requestedReplayEnergy=null;
-let specialArmed=null,specialGroundY=null,specialAreas=[],displaced=null,partnerMesh=null;
+let specialArmed=null,specialGroundY=null,specialAreas=[],displaced=null,partnerMeshes=[];
+let cpuPlanning=false,cpuPlanningKey='',cpuPlanningToken=0,cpuDriving=false,cpuPlaybackArming=false,cpuLastPlan=null,cpuClubLock='';
 let ratedShot=false,ratingVersion=currentRatings,sections=null,shapeKeyboard=new Set();
+// The opening Bonny Normal seed reproduces the original two-player 2 mph,
+// 198.4° registration. The recording does not expose its internal RNG seed.
+const referenceWindSeed=425555;
+let windSeed=referenceWindSeed,localRounds=0,windCache=null;
 let randomState=1, playback=null, playbackIndex=0, recorded=[],replayReadyAt=null,queuedReplay=null;
 function seededDraw(){randomState=(Math.imul(1664525,randomState)+1013904223)>>>0;return randomState/4294967296;}
 const replayKey='boofio.benchmark.replay.v1';
 function roundRecord(){
- return {course:roundCourse,hole:playingHole,openingPlayer,openingEnergy:[...openingEnergy],specialRules:setup.specialShots,tee:production?setup.tee:0,pin:production?setup.pin:0,bags:production?[...setup.bags]:[...roundPlayers],players:[...roundPlayers],mode:roundMode,commands:structuredClone(recorded),snapshot:structuredClone(boundaryState),lastShot:structuredClone(lastCommand)};
+ return {course:roundCourse,hole:playingHole,windSeed,openingPlayer,openingEnergy:[...openingEnergy],specialRules:setup.specialShots,tee:production?setup.tee:0,pin:production?setup.pin:0,bags:production?[...setup.bags]:[...roundPlayers],players:[...roundPlayers],mode:roundMode,commands:structuredClone(recorded),snapshot:structuredClone(boundaryState),lastShot:structuredClone(lastCommand)};
 }
 function savedReplay(){
  try {
    const data=JSON.parse(localStorage.getItem(replayKey));
    if(!data || !manifest.courses.some(c=>c.id===data.course) || !Number.isInteger(data.hole) || data.hole<0 || data.hole>=18)return null;
-   if(!Array.isArray(data.players) || ![1,2].includes(data.players.length) || !data.players.every(id=>manifest.characters.some(c=>c.id===id)))return null;
-   if(!Array.isArray(data.commands)||!data.commands.length || !data.commands.every(cmd=>Object.hasOwn(CLUBS,cmd.club) && Number.isFinite(cmd.aim) && Number.isFinite(cmd.loft??0) && Math.abs(cmd.loft??0)<=1 && cmd.power>=.02 && cmd.power<=1 && [-2,-1,0,1].includes(cmd.spin) && Math.abs(cmd.shape)<=1 && (['0','2','-2','5'].includes(cmd.wind) || Object.hasOwn(windPresets,cmd.wind)) && (cmd.fruitSpread===undefined || cmd.fruitSpread===true && cmd.special==='hanachan')))return null;
+   if(!Array.isArray(data.players) || ![1,2,3,4].includes(data.players.length) || !data.players.every(id=>manifest.characters.some(c=>c.id===id)))return null;
+   if(!Array.isArray(data.commands)||!data.commands.length || !data.commands.every(cmd=>Object.hasOwn(CLUBS,cmd.club) && (usesStandardBag(cmd.assetVersion) || !Object.hasOwn(additionalClubBases,cmd.club)) && Number.isFinite(cmd.aim) && Number.isFinite(cmd.loft??0) && Math.abs(cmd.loft??0)<=1 && cmd.power>=.02 && cmd.power<=1 && [-2,-1,0,1].includes(cmd.spin) && Math.abs(cmd.shape)<=1 && (['0','2','-2','5'].includes(cmd.wind) || Object.hasOwn(windPresets,cmd.wind) || Object.hasOwn(windStrengths,cmd.wind)&&Number.isInteger(data.windSeed)&&data.windSeed>=0&&data.windSeed<=0xffffffff) && (cmd.fruitSpread===undefined || cmd.fruitSpread===true && cmd.special==='hanachan') && (cmd.halfShot===undefined || cmd.halfShot===true && usesWedgeRange(cmd.assetVersion) && supportsHalfShot(cmd.club))))return null;
    if(!data.players.some((_,i)=>i===(data.openingPlayer??0)) || (data.players.length===1 && data.mode==='match'))return null;
    if(!Number.isInteger(data.pin??0) || (data.pin??0)<0 || (data.pin??0)>3)return null;
    if(!Number.isInteger(data.tee??0) || (data.tee??0)<0 || (data.tee??0)>(data.course==='course01'?4:3))return null;
@@ -639,7 +658,7 @@ let pausedAt=null, requestedReplay=null,roundMode='stroke',replayingRound=false;
 function replayRound(){
  const data=recorded.length?roundRecord():savedReplay();
  if(!data)return;
- requestedReplayEnergy=data.openingEnergy;setup.specialShots=data.specialRules??false;requestedReplay=data.commands;honor=data.openingPlayer??0;
+ windSeed=data.windSeed??referenceWindSeed;setup.wind=data.commands[0].wind;$('wind').value=setup.wind;requestedReplayEnergy=data.openingEnergy;setup.specialShots=data.specialRules??false;requestedReplay=data.commands;honor=data.openingPlayer??0;
  setup.players=[...data.players];setup.tee=data.tee??0;setup.pin=data.pin??0;setup.bags=[...(data.bags??data.players)];
  $('scenes').value=data.course;$('hole').value=data.hole;
  $('p1').value=data.players[0];$('p2').value=data.players[1]??'';$('mode').value=data.mode;
@@ -656,15 +675,56 @@ let cupBeacon=null,cupLight=null,cupEnteredAt=-Infinity,ballShadow=null,flightMa
 const actorCache=new Map(),equipmentCache=new Map();
 const measuredFaces=(await (await fetchOK('/equipment/faces.json')).json()).faces;
 const familyFor=c=>/^(wood|driver)/.test(c)?'driver':/^(hybrid|utility)/.test(c)?'utility':/^(iron)/.test(c)?'iron':c==='putter'?'putter':'wedge';
-const clubRange={driver:225,wood3:210,wood5:195,hybrid3:180,hybrid4:170,hybrid5:160,iron6:155,iron:145,iron8:130,iron9:115,pitch:95,approach:80,wedge:60,putter:40};
 function estimatedRange(club){
- const nominal=clubRange[club]??0;
- return club==='driver'?nominal*driverRangeRatio(roundPlayers[active]):nominal;
+ return club==='putter'?greenRange:standardClubRange(roundPlayers[active],club,halfShot && club===$('club').value);
+}
+const wedgeNames={pitch:'Pitching Wedge',approach:'Approach Wedge',wedge:'Sand Wedge'};
+function hasClubInfo(club){return club==='putter'||supportsHalfShot(club)&&(!online.id||usesWedgeRange(boundaryState?.assetVersion));}
+function puttLabel(setting){return setting.label.replace('putt','Putt');}
+function clubInfoData(){
+ const select=$('club'),club=select.value,putting=club==='putter';
+ const rows=putting?puttRanges.map(s=>[puttLabel(s),setup.headerUnit==='yd'?s.feet+' ft':formatDistance(s.range)]):
+  ['Standard Shot','Half Shot'].map((mode,i)=>[mode,formatDistance(standardClubRange(roundPlayers[active],club,i===1))]);
+ const selected=putting?puttRanges.indexOf(puttSetting(greenRange)):Number(halfShot);
+ return {name:putting?'Putter':wedgeNames[club],family:putting?'putter':'wedge',abbreviation:select.selectedOptions[0].textContent,rows,selected};
+}
+function showClubInfo(){
+ if(!production||shell.state!=='play'||phase!=='ready'||loadBusy||planning==='finder'||!players.length||
+    setup.cpuSeats?.[active]||!roomOwnsInput()||!hasClubInfo($('club').value))return;
+ shell.clubInfo(clubInfoData(),online.id?0:active);
+}
+function shotPrompt(id,glyph,label){
+ const node=$(id);
+ node.hidden=!label;
+ if(!label)return;
+ hudText(node.lastElementChild,label);
+ if(node.dataset.glyph!==glyph){
+  node.dataset.glyph=glyph;
+  nativeButtonIcon(glyph).then(src=>{if(node.dataset.glyph===glyph)node.firstElementChild.src=src;});
+ }
 }
 
-let lastClubIcon='';let flightHeading=new T.Vector3(0,0,1),lastMinimapDraw=0,activePortraitKey='',minGroundClearance=Infinity;
+let lastClubIcon='',lastClubRangeKey='',shownBag=null;
+const legacyUtilityBag=standardBag('mario').map(club=>club==='hybrid3'?'utility':club);
+function showClubBag(version,replayClub){
+ const bag=usesStandardBag(version)?standardBag(roundPlayers[active]):replayClub==='utility'?legacyUtilityBag:standardBag('mario');
+ if(shownBag===bag)return false;
+ const select=$('club'),previous=select.value;
+ shownBag=bag;
+ select.replaceChildren(...bag.map(club=>new Option(standardClubs[club]?.[0]??'3H',club)));
+ if(bag.includes(previous))select.value=previous;
+ setupClubList();
+ for(const button of $('clubList').children){
+  const club=button.dataset.club,img=new Image();
+  button.dataset.range=formatDistance(estimatedRange(club));
+  img.alt='';img.hidden=true;button.prepend(img);bindClubIcon(club,img,url,assetBindings);
+ }
+ lastClubRangeKey='';
+ return previous!==select.value;
+}
+let flightHeading=new T.Vector3(0,0,1),lastMinimapDraw=0,activePortraitKey='',minGroundClearance=Infinity;
 let players=[],active=0,ballMesh=null,flag=null,guide=null,cup=null,aim=0,phase='idle',meterStart=0,acc=0,last=performance.now(),round=[0,0],roundCourse='',advanceAt=0;
-function resetPlay(retain=false){clearReadingGrids();teeGuide=null;clearFruitFlight();discardPreparedTee();renderer.domElement.classList.remove('smokeFlight');specialArmed=null;specialGroundY=null;for(const area of specialAreas)area.dispose?.();specialAreas=[];displaced=null;partnerMesh=null;setPlanning(false);if(avatar)avatar.visible=false;if(clubBinding)clubBinding.model.visible=false;swingFit=null;replayReadyAt=null;queuedReplay=null;cupLight=null;cupEnteredAt=-Infinity;lastHudState='';pausedAt=null;$('advanceHole').hidden=true;$('progress').textContent='';if(!retain){actorCache.clear();equipmentCache.clear();}$('fatal').hidden=true;controls.enabled=true;stanceLocal=null;puttGrid=null;roughPatch=null;gridManual=false;loadBusy=false;$('panel').hidden=false;$('resume').hidden=true;trail=null;trailPoints=[];shotOrigin=null;avatarOrigin=null;clubToken++;clubBinding=null;avatarGeneration++;avatar=null;mixer=null;action=null;players=[];phase='idle';$('play').style.display='none';ballMesh=null;ballShadow=null;flightMarker=null;aimMarker=null;aimBeam=null;guide=null;flag=null;}
+function resetPlay(retain=false){releaseAddressPosture();cpuPlanningToken++;cpuPlanning=false;cpuPlanningKey='';cpuDriving=false;cpuPlaybackArming=false;cpuLastPlan=null;cpuClubLock='';clearReadingGrids();teeGuide=null;clearFruitFlight();discardPreparedTee();renderer.domElement.classList.remove('smokeFlight');specialArmed=null;specialGroundY=null;for(const area of specialAreas)area.dispose?.();specialAreas=[];displaced=null;partnerMeshes=[];setPlanning(false);if(avatar)avatar.visible=false;if(clubBinding)clubBinding.model.visible=false;replayReadyAt=null;queuedReplay=null;cupLight=null;cupEnteredAt=-Infinity;lastHudState='';pausedAt=null;$('advanceHole').hidden=true;$('progress').textContent='';if(!retain){actorCache.clear();equipmentCache.clear();}$('fatal').hidden=true;controls.enabled=true;stanceLocal=null;puttGrid=null;roughPatch=null;gridManual=false;loadBusy=false;$('panel').hidden=false;$('resume').hidden=true;trail=null;trailPoints=[];shotOrigin=null;avatarOrigin=null;clubToken++;clubBinding=null;avatarGeneration++;avatar=null;mixer=null;action=null;players=[];phase='idle';$('play').style.display='none';ballMesh=null;ballShadow=null;flightMarker=null;aimMarker=null;aimBeam=null;guide=null;flag=null;}
 function surface(x,z){const {c,rawSurface}=terrain,n=c.resolution;const i=Math.max(0,Math.min(n-1,Math.floor((x/c.world_size+.5)*n))),j=Math.max(0,Math.min(n-1,Math.floor((z/c.world_size+.5)*n)));return rawSurface[(j*n+i)*4];}
 function coarseGround(x,z){const {c,n,coarse}=terrain;return gridHeight(x,z,c.world_size,n,(i,j)=>coarse[j*(n+1)+i]);}
 function nativeGround(x,z){return nativeHeight(terrain.c,terrain.h,x,z);}
@@ -787,7 +847,28 @@ function updateGroundPatch(x,z,force=false){
  if(newTee)terrain.teePatch={geometry:geo,ix,iz};
  terrain.turf?.patch(pos,N+1,terrain.teePatch?.geometry===geo);terrain.patch={mesh,ix,iz};terrain.bounds.value.set(x0,z0,x0+size,z0+size);
 }
-async function useNativeBall(holder){try{const asset=await loader.loadAsync(url(manifest.balls[0].file));if(holder!==ballMesh)return;let mesh;asset.scene.traverse(o=>{if(o.isMesh&&/mesh_ball__mt_ball$/i.test(o.name))mesh=o;});if(!mesh){asset.scene.traverse(o=>{if(o.isMesh&&!mesh&&/ball/i.test(o.name)&&!/gold|special|star/i.test(o.name))mesh=o;});}if(!mesh)throw Error('No standard ball mesh');asset.scene.updateMatrixWorld(true);const box=new T.Box3().setFromObject(mesh),centre=box.getCenter(new T.Vector3()),size=box.getSize(new T.Vector3()),d=Math.max(size.x,size.y,size.z);if(!Number.isFinite(d)||d<1e-6)throw Error('Invalid ball size');const item=new T.Mesh(mesh.geometry.clone(),mesh.material);item.applyMatrix4(mesh.matrixWorld);const wrapper=new T.Group();wrapper.add(item);wrapper.position.copy(centre).multiplyScalar(-1);const scaled=new T.Group();scaled.add(wrapper);scaled.scale.setScalar(2*ballRadius/d);holder.children.forEach(x=>x.visible=false);holder.add(scaled);holder.userData.native=true;console.info('Native ball loaded',mesh.name);$('status').textContent+='\nBall: native mesh '+mesh.name;}catch(e){console.warn('Native ball fallback',e);}}
+async function useNativeBall(activeHolder){
+ try{
+  const asset=await loader.loadAsync(url(manifest.balls[0].file));
+  if(activeHolder!==ballMesh)return;
+  let mesh;
+  asset.scene.traverse(o=>{if(o.isMesh&&/mesh_ball__mt_ball$/i.test(o.name))mesh=o;});
+  if(!mesh)asset.scene.traverse(o=>{if(o.isMesh&&!mesh&&/ball/i.test(o.name)&&!/gold|special|star/i.test(o.name))mesh=o;});
+  if(!mesh)throw Error('No standard ball mesh');
+  asset.scene.updateMatrixWorld(true);
+  const box=new T.Box3().setFromObject(mesh),centre=box.getCenter(new T.Vector3()),size=box.getSize(new T.Vector3());
+  const diameter=Math.max(size.x,size.y,size.z);
+  if(!Number.isFinite(diameter)||diameter<1e-6)throw Error('Invalid ball size');
+  const item=new T.Mesh(mesh.geometry,mesh.material);item.applyMatrix4(mesh.matrixWorld);
+  const centred=new T.Group();centred.add(item);centred.position.copy(centre).multiplyScalar(-1);
+  const scaled=new T.Group();scaled.add(centred);scaled.scale.setScalar(2*ballRadius/diameter);
+  for(const holder of [activeHolder,...partnerMeshes]){
+   holder.children.forEach(child=>child.visible=false);
+   holder.add(holder===activeHolder?scaled:scaled.clone());holder.userData.native=true;
+  }
+  console.info('Native ball loaded',mesh.name);$('status').textContent+='\nBall: native mesh '+mesh.name;
+ }catch(error){console.warn('Native ball fallback',error);}
+}
 async function useNativeFlag(holder){
  try{
   const a=await loader.loadAsync(url('textured_library/01/model/environment/common/pin.bin/0001_pin.cbfmd.glb'));
@@ -825,17 +906,20 @@ async function loadTeeMarkers(hole){
    const {scene:marker}=await loader.loadAsync(url('textured_library/01/model/environment/object/teemark/'+id+'.bin/000'+member+'_'+id+'.cbfmd.glb'));
    marker.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});
    const m=tee.matrix,yaw=Math.atan2(m[2],m[0]);
-   // Field width inferred from the foreground pair on the 366-yard Bonny tee.
+   const bonny=terrain.c.id==='course01',current=index===(production?setup.tee:0);
+   // Both the regular white pair and forward red pair share this placement on Bonny.
+   const width=bonny || current?4.35:3.1;
+   const ahead=bonny?1.56:current?1.67:0;
    for(const sign of [-1,1]){
-     const x=m[3]+sign*3.1*m[0],z=m[11]+sign*3.1*m[8];
+     const x=m[3]+sign*width*m[0]-ahead*m[2],z=m[11]+sign*width*m[8]-ahead*m[10];
      const floor=ground(x,z,m[7]);
      if(!Number.isFinite(floor))continue;
-     const holder=sign===1?marker:marker.clone(true);
+     const holder=sign===1?marker:clone(marker);
      holder.position.set(x,floor,z);holder.rotation.y=yaw;holeObjects.add(holder);
    }
  }));
 }
-async function startPlay(){courseAmbience();const {c}=terrain,i=Number($('hole').value),tee=c.tee[i*5+(production?setup.tee:0)],pin=c.cup[i*4+(production?setup.pin:0)];if(c.id==='course08' && tee){
+async function startPlay(){courseAmbience();void prepareCourseMusic(terrain.c.id).catch(console.warn);const {c}=terrain,i=Number($('hole').value),tee=c.tee[i*5+(production?setup.tee:0)],pin=c.cup[i*4+(production?setup.pin:0)];if(c.id==='course08' && tee){
  const owner=terrain;owner.teeY=tee.position[1];
  if(!owner.support){
   const meshes=loadedConfig.groups.filter(group=>group.key.includes('/c08_cliff001_g')).flatMap(group=>group.collision);
@@ -850,7 +934,8 @@ if(!tee||!pin||!Number.isFinite(pinY)||tee.possible_placeholder||pin.possible_pl
 const grade=terrainSlope((x,z)=>ground(x,z,pinY),cup.x,cup.z,.001);
 cup.slopeX=grade?.dx??0;cup.slopeZ=grade?.dz??0;
 updateGroundPatch(tee.position[0],tee.position[2],true);terrain.holeCut.value.set(cup.x,cup.z,cupRadius);await Promise.all([loadTeeMarkers(i),c.id==='course01' && loadBonnyGallery(loader,holeObjects,loadedConfig,tee.position,pin.position,ground,$('order').value,$('radians').checked)]);players=roundPlayers.map(()=>({x:tee.position[0],z:tee.position[2],y:ground(tee.position[0],tee.position[2])+ballRadius,mode:'rest',strokes:0}));openingPlayer=active=(production||replayingRound)?honor:0;ballMesh=new T.Group();ballMesh.add(new T.Mesh(new T.SphereGeometry(ballRadius,24,16),new T.MeshStandardMaterial({color:0xffffff,roughness:.4})));holeObjects.add(ballMesh);
-if(players.length>1){partnerMesh=new T.Mesh(ballMesh.children[0].geometry,ballMesh.children[0].material);partnerMesh.visible=false;holeObjects.add(partnerMesh);}useNativeBall(ballMesh);ballShadow=new T.Mesh(new T.CircleGeometry(.14,24),new T.MeshBasicMaterial({color:0x182618,transparent:true,opacity:.5,depthWrite:false}));ballShadow.rotation.x=-Math.PI/2;holeObjects.add(ballShadow);flightMarker=new T.Sprite(new T.SpriteMaterial({map:ballDisc,color:0xffffff,transparent:true,opacity:1,depthWrite:false,toneMapped:false}));flightMarker.visible=false;flightMarker.renderOrder=6;holeObjects.add(flightMarker);if(seatGlow){
+partnerMeshes=players.slice(1).map(()=>{const holder=ballMesh.clone();holder.visible=false;holeObjects.add(holder);return holder;});
+useNativeBall(ballMesh);ballShadow=new T.Mesh(new T.CircleGeometry(.14,24),new T.MeshBasicMaterial({color:0x182618,transparent:true,opacity:.5,depthWrite:false}));ballShadow.rotation.x=-Math.PI/2;holeObjects.add(ballShadow);flightMarker=new T.Sprite(new T.SpriteMaterial({map:ballDisc,color:0xffffff,transparent:true,opacity:1,depthWrite:false,toneMapped:false}));flightMarker.visible=false;flightMarker.renderOrder=6;holeObjects.add(flightMarker);if(seatGlow){
  const glowMaterial=new T.SpriteMaterial({map:seatGlow,transparent:true,blending:T.AdditiveBlending,depthWrite:false,toneMapped:false});
  glowMaterial.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
    'diffuseColor *= texture2D(map,vec2(1.-abs(vMapUv.x*2.-1.),abs(vMapUv.y*2.-1.)));');};
@@ -871,7 +956,7 @@ function discardPreparedTee(){
 }
 async function prepareIncomingTee(){
  discardPreparedTee();
- if(players.length<2 || roundPlayers[0]===roundPlayers[1] || phase!=='ready' || players.some(p=>p.strokes))return;
+ if(players.length!==2 || new Set(roundPlayers).size!==roundPlayers.length || phase!=='ready' || players.some(p=>p.strokes))return;
  const first=active,liveShadow=sun.shadow;
  let entry=null;
  try{
@@ -904,7 +989,7 @@ function restoreTeePose(){
  shadowActor=avatar;shadowClub=clubBinding;shadowAim=aim;shadowStance=stanceLocal;
  return true;
 }
-async function loadAvatar(){loadBusy=true;$('club').disabled=true;$('shot').disabled=true;stanceLocal=null;clubToken++;if(clubBinding)clubBinding.model.visible=false;clubBinding=null;const token=++avatarGeneration;if(avatar)avatar.visible=false;avatar=null;mixer=null;action=null;const id=roundPlayers[active];try{
+async function loadAvatar(){releaseAddressPosture();loadBusy=true;$('club').disabled=true;$('shot').disabled=true;stanceLocal=null;clubToken++;if(clubBinding)clubBinding.model.visible=false;clubBinding=null;const token=++avatarGeneration;if(avatar)avatar.visible=false;avatar=null;mixer=null;action=null;const id=roundPlayers[active];try{
  // An already prepared seat can complete the handover before the next draw.
  // Yielding twice here previously submitted an empty tee shadow and then a second shadow with the golfer.
  const cached=actorCache.get(id)?.ready??await prepareActor(id);if(token!==avatarGeneration)return;
@@ -1106,95 +1191,200 @@ async function prepareRoundModels(){
    if(!clip||!grip||!head)continue;
    const act=mixer.clipAction(clip);act.reset().play();act.time=Math.min(1/60,clip.duration);mixer.update(0);
    prepareGrasp(actor,id);updateGrasp(actor);
-   const lead=(actor.userData.grasp?.marker??grip).getWorldPosition(new T.Vector3()),support=(right||grip).getWorldPosition(new T.Vector3());
+   const driverGrips=id==='kinopio' && type==='driver'?prepareDriverGrips(actor):null;
+   mixer.clipAction(strikeFitClip(actor,clip));
+   const primary=driverGrips?.[0].marker??actor.userData.grasp?.marker??grip;
+   const secondary=driverGrips?.[1].marker??right;
+   const lead=primary.getWorldPosition(new T.Vector3()),support=(secondary||primary).getWorldPosition(new T.Vector3());
    const gripEnd=nativeVector(entry.gripEnd||entry.grip),shaftRoot=nativeVector(entry.shaftRoot||entry.grip);
-   const separated=!canShareGrip(lead.distanceTo(support),gripEnd.distanceTo(shaftRoot));
+   const separated=!driverGrips && !canShareGrip(actor,lead,right,head,gripEnd.distanceTo(shaftRoot));
    const anchor=separated?lead:lead.lerp(support,.5);
-   const fixedAnchor=gripOnShaft(nativeVector(entry.face),gripEnd,shaftRoot,anchor.distanceTo(head.getWorldPosition(new T.Vector3())));
-   containGrip({grip,rightGrip:separated?null:right,shaftRoot,gripEnd,fixedAnchor});fits.set(entry.file,{fixedAnchor,separated});
+   const fixedAnchor=driverGrips?nativeVector(entry.clubOrigin):gripOnShaft(nativeVector(entry.face),gripEnd,shaftRoot,anchor.distanceTo(head.getWorldPosition(new T.Vector3())));
+   containGrip({grip:primary,rightGrip:separated?null:secondary,shaftRoot,gripEnd,fixedAnchor});fits.set(entry.file,{fixedAnchor,separated});
    act.stop();mixer.update(0);
   }
  }
 }
 async function loadClub(){
- const token=++clubToken;if(clubBinding){clubBinding.model.visible=false;clubBinding=null;}
+ const token=++clubToken;releaseAddressPosture();if(clubBinding){clubBinding.model.visible=false;clubBinding=null;}
  if(!avatar)return;const owner=avatar,id=roundPlayers[active],type=familyFor($('club').value);$('shot').disabled=true;
  const entry=equipmentEntry(production?setup.bags[active]:id,type);
  try{const model=equipmentCache.get(entry.file)?.ready??await prepareEquipment(entry);if(token!==clubToken||owner!==avatar)return;model.visible=true;greenVisibility(model,type==='putter');greenVisibility(owner,type==='putter');
  const {grip,rightGrip,head}=clubRig(avatar);if(!grip||!head)throw Error('club bones missing');
  const fit=avatar.userData.gripFits?.get(entry.file);
- clubBinding={puttSpine:type==='putter' && ['donkey','soba','koopa_jr','udon'].includes(id)?avatar.getObjectByName('spine1'):null,authoredWedgeAddress:id==='mario' && type==='wedge',fixedAnchor:fit?.fixedAnchor.clone(),secondaryMarker:rightGrip,primaryOnly:fit?.separated,fitHands:type==='putter' && id==='mario',model,grip:fit?.separated && avatar.userData.grasp?avatar.userData.grasp.marker:grip,head,rightGrip:fit?.separated?null:rightGrip,face:nativeVector(entry.face),gripEnd:nativeVector(entry.gripEnd||entry.grip),shaftRoot:nativeVector(entry.shaftRoot||entry.grip),normal:measuredFaces[entry.file]?new T.Vector3(...measuredFaces[entry.file].normal):nativeFaceNormal(entry),referenceGrip:null,referenceModel:null};updateClub();containGrip(clubBinding);calibrateAddress();clubBinding.referenceGrip=grip.getWorldQuaternion(new T.Quaternion());clubBinding.referenceModel=model.quaternion.clone();clubBinding.referenceTwist=Number($('twist').value);fitHeldAddress();
+ const driverGrips=id==='kinopio' && type==='driver'?prepareDriverGrips(avatar):null;
+ clubBinding={authoredWedgeAddress:id==='mario' && type==='wedge',driverGrips,fixedAnchor:fit?.fixedAnchor.clone()??(driverGrips?nativeVector(entry.clubOrigin):null),secondaryMarker:rightGrip,primaryOnly:fit?.separated,fitHands:type==='putter' && id==='mario',model,grip:driverGrips?.[0].marker??(fit?.separated && avatar.userData.grasp?avatar.userData.grasp.marker:grip),head,rightGrip:driverGrips?.[1].marker??(fit?.separated?null:rightGrip),face:nativeVector(entry.face),gripEnd:nativeVector(entry.gripEnd||entry.grip),shaftRoot:nativeVector(entry.shaftRoot||entry.grip),normal:measuredFaces[entry.file]?new T.Vector3(...measuredFaces[entry.file].normal):nativeFaceNormal(entry),referenceGrip:null,referenceModel:null};updateClub();containGrip(clubBinding);prepareClubStance();
  }catch(e){$('status').textContent+='\nClub load: '+e.message;$('fatal').hidden=false;$('fatal').textContent='Club could not load: '+e.message;}finally{if(token===clubToken&&owner===avatar)$('shot').disabled=phase!=='ready'||!clubBinding;}
+}
+function prepareClubStance(){
+ const bind=clubBinding;
+ bind.solving=true;
+ try{
+  calibrateAddress();
+  bind.referenceGrip=wristOrientation(clubRig(avatar).grip,new T.Quaternion());
+  bind.referenceModel=bind.model.quaternion.clone();
+  bind.referenceTwist=Number($('twist').value);
+  fitHeldAddress();
+  prepareAddressSwing();
+ }finally{
+  bind.solving=false;avatar.updateMatrixWorld(true);
+ }
 }
 // Fit the held address separately from the sampled impact pose. Both fits
 // rotate the same rigid shaft about the midpoint of the grounded golfer's hands.
 function fitHeldAddress(){
  const b=players[active],bind=clubBinding;
  if(!stanceLocal)return;
+ // Fit the authored low address about the spine. Leave raised one-handed
+ // driver waits, such as Donkey Kong's and King Bob-omb's, at their own height.
+ const lowWait=bind.primaryOnly && bind.model.localToWorld(bind.face.clone()).distanceTo(contactTarget(b,aim))<.4*bind.face.distanceTo(bind.gripEnd);
+ if((action?.paused || lowWait) && fitAddressBend(b,bind))return;
  const sand=surface(b.x,b.z)===19;
  const missAtRest=bind.model.localToWorld(bind.face.clone()).distanceTo(contactTarget(b,aim));
+ const initialClearance=clubSoleClearance(bind.model,b,ground);
  // A one-handed putter already within a ball diameter of contact can pivot
  // about its own grasp. Preserve the visibly raised waits on other clubs.
  const closePutt=$('club').value==='putter' && missAtRest<=2*ballRadius;
- if(!sand && (missAtRest<=.03 || (bind.primaryOnly && !closePutt)))return;
+ if(!sand && ((missAtRest<=.03 && initialClearance>=-.001) || (bind.primaryOnly && !closePutt)))return;
  const neutral=stanceLocal.clone(),target=contactTarget(b,aim);
  const initialGrip=bind.lastGripError;
- let best=bind.model.localToWorld(bind.face.clone()).distanceTo(target);
+ let best=missAtRest+2*Math.max(0,-initialClearance);
  let offset=new T.Vector3(),rotation=null;
  for(let i=0;i<5;i++){
   positionAvatar();bind.addressRotation=null;updateClub();
-  const q=contactRotation(bind,target,.30);
+  // Rest the sole on the lie if aiming the centre of the face at the
+  // rear of the ball would put the underside through the turf.
+  const face=bind.model.localToWorld(bind.face.clone());
+  const desired=target.clone();
+  desired.y=Math.max(target.y,face.y-clubSoleClearance(bind.model,b,ground));
+  const q=contactRotation(bind,desired,.30);
   applyContactRotation(bind,q);
   const delta=target.clone().sub(bind.model.localToWorld(bind.face.clone()));delta.y=0;
   stanceLocal.add(delta.applyAxisAngle(new T.Vector3(0,1,0),-aim));
   positionAvatar();updateClub();applyContactRotation(bind,q);
   const miss=bind.model.localToWorld(bind.face.clone()).distanceTo(target);
-  if(miss<best && bind.lastGripError<=Math.max(.025,initialGrip+.001) && stanceLocal.distanceTo(neutral)<.23){
-   best=miss;offset=stanceLocal.clone().sub(neutral);rotation=q;
+  const score=miss+2*Math.max(0,-clubSoleClearance(bind.model,b,ground));
+  if(score<best && bind.lastGripError<=Math.max(.025,initialGrip+.001) && stanceLocal.distanceTo(neutral)<.23){
+   best=score;offset=stanceLocal.clone().sub(neutral);rotation=q;
   }
  }
  stanceLocal=neutral;bind.addressOffset=offset;bind.addressRotation=rotation;
  positionAvatar();updateClub();
+}
+const postureAxis=new T.Vector3(),worldUp=new T.Vector3(0,1,0);
+function releaseAddressPosture(){
+ const spine=clubBinding?.swingSpine??clubBinding?.addressBend?.joint;
+ if(spine)setPuttPosture(spine,null,0);
+}
+function fitAddressBend(ball,bind){
+ const joint=clubRig(avatar).spine;
+ if(!joint)return false;
+ const target=contactTarget(ball,aim),neutral=stanceLocal.clone();
+ const face=bind.model.localToWorld(bind.face.clone()),hinge=joint.getWorldPosition(new T.Vector3());
+ const axis=new T.Vector3(face.z-hinge.z,0,hinge.x-face.x);
+ const lever=axis.length();
+ if(lever<.1)return false;
+ const localAxis=axis.normalize().applyAxisAngle(worldUp,-aim);
+ const bend={joint,axis:localAxis,angle:0};
+ const vertical=()=>Math.max(target.y-face.y,-clubSoleClearance(bind.model,ball,ground));
+ let best=Math.hypot(face.x-target.x,face.z-target.z,vertical());
+ if(best<.001)return true;
+ const initial=best,gripLimit=Math.max(.025,bind.lastGripError+.001),offset=new T.Vector3();
+ let chosenAngle=0;
+ bind.addressBend=bend;
+ for(let pass=0;pass<8 && best>=.001;pass++){
+  bend.angle=T.MathUtils.clamp(bend.angle-vertical()/lever,-.35,.35);
+  positionAvatar();updateClub();
+  bind.model.localToWorld(face.copy(bind.face));
+  const move=new T.Vector3(target.x-face.x,0,target.z-face.z).applyAxisAngle(worldUp,-aim);
+  stanceLocal.add(move);
+  if(stanceLocal.distanceTo(neutral)>.35)break;
+  positionAvatar();updateClub();
+  bind.model.localToWorld(face.copy(bind.face));
+  const error=Math.hypot(face.x-target.x,face.z-target.z,vertical());
+  if(error<best && bind.lastGripError<=gripLimit){
+   best=error;chosenAngle=bend.angle;offset.copy(stanceLocal).sub(neutral);
+  }
+ }
+ stanceLocal=neutral;bend.angle=chosenAngle;
+ if(best>=initial){
+  releaseAddressPosture();delete bind.addressBend;
+ }else bind.addressOffset=offset;
+ positionAvatar();updateClub();
+ return best<initial;
 }
 function addressFitWeight(){
  if(fittingImpact)return 0;
  if(['ready','shape','meter'].includes(phase))return 1;
  return phase==='swing' && action?1-T.MathUtils.smoothstep(action.time,.02,.36):0;
 }
+// The fitted swing rotates freely around a ball on level ground. On a sidehill
+// the same turn can change both the ball's height relative to the planted feet
+// and the angle of the turf under the club sole.
+function refreshAddressAim(lock=false){
+ const bind=clubBinding,frame=bind?.supportFrame;
+ if(!frame || frame.checkedAim===aim || specialArmed)return;
+ const now=performance.now();
+ if(frame.lastAim!==aim){frame.lastAim=aim;frame.changedAt=now;}
+ if(!lock && now-frame.changedAt<100)return;
+ positionAvatar();
+ const ball=players[active],local=avatar.worldToLocal(contactTarget(ball,aim));
+ const normal=frame.groundNormal.clone().applyQuaternion(avatar.quaternion.clone().invert());
+ const positionTolerance=bind.driverGrips ? .00025 : .003,normalTolerance=bind.driverGrips ? .001 : .02;
+ if(local.distanceTo(frame.target)<positionTolerance && normal.distanceTo(frame.normal)<normalTolerance){
+  frame.checkedAim=aim;return;
+ }
+ releaseAddressPosture();
+ bind.planted=null;bind.addressOffset=null;bind.addressBend=null;bind.addressRotation=null;
+ bind.strikeBend=null;bind.strikeRotation=null;bind.referenceGrip=null;bind.referenceModel=null;
+ stanceLocal=null;lastSupport=null;
+ holdAddress();prepareClubStance();
+}
 let fittingImpact=false,lastReactionCut=-Infinity;
 function updateClub(){if(!clubBinding||!avatar)return;
  // During distant flight the hidden golfer and club cannot contribute a shadow.
  if(!avatar.visible && !fittingImpact){clubBinding.model.visible=false;return;}
- if(clubBinding.puttSpine){
-  const correction=clubBinding.puttPosture;
-  let weight=fittingImpact?1:0;
-  if(!weight && correction && action && ['swing','moving'].includes(phase)){
-   const t=action.time;
-   weight=T.MathUtils.smoothstep(t,0,.85*impactTime)*(1-T.MathUtils.smoothstep(t,impactTime+.08,impactTime+.65));
-  }
-  if(correction || clubBinding.hadPosture){
-   setPuttPosture(clubBinding.puttSpine,correction?.axis,weight*(correction?.angle??0));
-   clubBinding.hadPosture=!!(correction && weight);
-  }
+ const bind=clubBinding, bend=bind.addressBend, strike=bind.strikeBend;
+ const liveSwing=action && ['swing','moving'].includes(phase) && !specialArmed;
+ const impactWeight=fittingImpact?1:liveSwing?
+  T.MathUtils.smoothstep(action.time,.03,.85*impactTime)*(1-T.MathUtils.smoothstep(action.time,impactTime+.08,impactTime+.55)):0;
+ const restWeight=!specialArmed && bend?addressFitWeight():0;
+ const joint=bind.swingSpine??bend?.joint;
+ if(joint && (bend || strike || bind.spineAdjusted)){
+  // Compose the small address and strike corrections in the golfer's local heading.
+  postureAxis.set(0,0,0);
+  if(restWeight)postureAxis.addScaledVector(bend.axis,bend.angle*restWeight);
+  if(strike && impactWeight)postureAxis.addScaledVector(strike.axis,strike.angle*impactWeight);
+  const angle=postureAxis.length();
+  if(angle)postureAxis.divideScalar(angle).applyAxisAngle(worldUp,aim);
+  setPuttPosture(joint,postureAxis,angle);
+  bind.spineAdjusted=angle>0;
  }
- avatar.updateMatrixWorld(true);if(clubBinding.primaryOnly)updateGrasp(avatar);const twist=Number($('twist').value);orientClub(clubBinding,aim,twist);compensateGripScale(clubBinding,twist);if(clubBinding.fitHands || clubBinding.lastGripError>.025){
+ // Impact samples only read the grip, head, spine and weighted hand bones.
+ // Each lookup updates its own ancestors. The restored display pose updates the full rig.
+ if(!fittingImpact&&!bind.solving)avatar.updateMatrixWorld(true);
+ if(bind.primaryOnly)updateGrasp(avatar);
+ if(bind.driverGrips && !bind.fitMarkers)for(const fit of bind.driverGrips)updateGraspFit(fit);
+ const twist=Number($('twist').value);
+ if(bind.referenceGrip)orientClubFromGrip(bind,twist);
+ else orientClub(bind,aim,twist);
+ if(clubBinding.driverGrips || clubBinding.fitHands || clubBinding.lastGripError>.025){
   // Mario's two wedge markers straddle the handle in his opening pose.
   // Aligning the shaft through both centres turns its face up toward his hands.
-  const limit=clubBinding.fitHands ? .52 : Math.PI/2;
+  const limit=clubBinding.driverGrips ? Math.PI : clubBinding.fitHands ? .52 : Math.PI/2;
   const gripTurn=clubBinding.authoredWedgeAddress ? limit*(1-addressFitWeight()) : limit;
-  if(gripTurn>0)fitPutterHands(clubBinding,gripTurn);
+  if(gripTurn>0)fitPutterHands(clubBinding,gripTurn,clubBinding.fitHands?0:.022*addressFitWeight());
  }
- applyContactRotation(clubBinding);
+ if(impactWeight && bind.strikeRotation)applyContactRotation(bind,new T.Quaternion().slerp(bind.strikeRotation,impactWeight));
  const weight=!specialArmed && clubBinding.addressRotation?addressFitWeight():0;
  if(weight)applyContactRotation(clubBinding,new T.Quaternion().slerp(clubBinding.addressRotation,weight));clubBinding.model.visible=avatar.visible && !(specialHandProps.has(specialArmed) && ['swing','moving'].includes(phase)) && !(phase==='result' && players[active]?.mode==='holed');}
-function playClip(name,loop){if(!mixer)return null;const fallback=name.replace(/^utility_/,'iron_');const clip=avatar.userData.clips.find(c=>c.name===name)||avatar.userData.clips.find(c=>c.name===fallback)||(loop?avatar.userData.clips.find(c=>c.name==='wait'):null);if(!clip)return null;mixer.stopAllAction();action=mixer.clipAction(clip);action.reset();action.setLoop(loop?T.LoopRepeat:T.LoopOnce,loop?Infinity:1);action.clampWhenFinished=true;action.play();mixer.update(0);return action;}
-function canShareGrip(distance,span){return distance<=Math.max(1.7*span,span+.05);}
+function playClip(name,loop,fit=false){if(!mixer)return null;const fallback=name.replace(/^utility_/,'iron_');const clip=avatar.userData.clips.find(c=>c.name===name)||avatar.userData.clips.find(c=>c.name===fallback)||(loop?avatar.userData.clips.find(c=>c.name==='wait'):null);if(!clip)return null;mixer.stopAllAction();action=mixer.clipAction(fit?strikeFitClip(avatar,clip):clip);action.reset();action.setLoop(loop?T.LoopRepeat:T.LoopOnce,loop?Infinity:1);action.clampWhenFinished=true;action.play();mixer.update(0);return action;}
 function holdAddress(){
- const {grip,rightGrip}=clubRig(avatar);
+ const {grip,rightGrip,head}=clubRig(avatar);
  const family=familyFor($('club').value);
  const a=playClip(familyFor($('club').value)+'_swing_all',false);if(a){a.time=Math.min(1/60,a.getClip().duration);mixer.update(0);a.paused=true;
  const entry=equipmentEntry(production?setup.bags[active]:roundPlayers[active],family),span=nativeVector(entry.gripEnd).distanceTo(nativeVector(entry.shaftRoot));
- if(rightGrip && !canShareGrip(grip.getWorldPosition(new T.Vector3()).distanceTo(rightGrip.getWorldPosition(new T.Vector3())),span)){
+ if(!canShareGrip(avatar,grip.getWorldPosition(new T.Vector3()),rightGrip,head,span)){
   playClip(family+'_wait_loop',true);
  }
  }else playClip(familyFor($('club').value)+'_wait_loop',true);}
@@ -1209,12 +1399,18 @@ function calibrateAddress(){if(!avatar||!clubBinding||!players.length)return;con
   if(face.y-b.y>clubBinding.face.distanceTo(clubBinding.gripEnd))return;
  }
 for(let k=0;k<3;k++){positionAvatar();updateClub();const face=clubBinding.model.localToWorld(clubBinding.face.clone()),delta=contactTarget(b,aim).sub(face);delta.y=0;if(delta.length()>1.8)break;const off=avatar.position.clone().add(delta).sub(new T.Vector3(b.x,0,b.z));off.y=0;stanceLocal=off.applyAxisAngle(new T.Vector3(0,1,0),-aim);}positionAvatar();updateClub();}
-let lastSupport=null,swingBlend=null,swingFit=null,greenRange=10,shotPuttRange=null,shortGreenPutt=false,puttGridHidden=false;
+let shotVersion=assetVersion,standardGolfer=null,dryGreen=false;
+let lastSupport=null,greenRange=10,shotPuttRange=null,shortGreenPutt=false,puttGridHidden=false,halfShot=false;
 function positionAvatar(){if(!avatar||!players.length)return;const b=players[active],follow=['moving','result'].includes(phase);const local=stanceLocal?.clone()||new T.Vector3();
- if(swingBlend && action && phase==='swing')local.lerp(swingBlend.initial,1-T.MathUtils.smoothstep(action.time,swingBlend.start,.88*impactTime));
- if(clubBinding?.addressOffset)local.addScaledVector(clubBinding.addressOffset,addressFitWeight());
- const off=local.applyAxisAngle(new T.Vector3(0,1,0),aim);const x=follow&&avatarOrigin?avatarOrigin.x:b.x+off.x,z=follow&&avatarOrigin?avatarOrigin.z:b.z+off.z;const hy=ground(x,z),baseY=Number.isFinite(hy)?hy:b.y-ballRadius;avatar.visible=['ready','meter','shape','swing'].includes(phase)||(follow&&performance.now()-flightStart<2500);if(phase==='result' && b.mode==='holed')avatar.visible=performance.now()-cupEnteredAt>=460;
- if(!avatar.visible){for(const item of avatar.userData.specialProps??[])if(!item.flying)item.prop.visible=false;return;}avatar.position.set(x,baseY,z);avatar.quaternion.copy(slopeQuaternion(x,z,ground,aim));
+ if(clubBinding?.addressOffset)local.add(clubBinding.addressOffset);
+ const off=local.applyAxisAngle(new T.Vector3(0,1,0),aim);const x=follow&&avatarOrigin?avatarOrigin.x:b.x+off.x,z=follow&&avatarOrigin?avatarOrigin.z:b.z+off.z;avatar.visible=['ready','meter','shape','swing'].includes(phase)||(follow&&performance.now()-flightStart<2500);if(phase==='result' && b.mode==='holed')avatar.visible=performance.now()-cupEnteredAt>=460;
+ if(!avatar.visible){for(const item of avatar.userData.specialProps??[])if(!item.flying)item.prop.visible=false;return;}
+ const planted=clubBinding?.planted;
+ if(!specialArmed && planted && planted.aim===aim && planted.x===x && planted.z===z){
+  avatar.position.set(x,planted.y,z);avatar.quaternion.copy(planted.orientation);return;
+ }
+ const hy=ground(x,z),baseY=Number.isFinite(hy)?hy:b.y-ballRadius;
+ avatar.position.set(x,baseY,z);avatar.quaternion.copy(slopeQuaternion(x,z,ground,aim));
  if(surface(b.x,b.z)===19){
   const dx=ground(x+.45,z)-ground(x-.45,z),dz=ground(x,z+.45)-ground(x,z-.45);
   if(Number.isFinite(dx+dz)){
@@ -1242,11 +1438,14 @@ if(lastSupport?.actor===avatar && lastSupport.action===action && lastSupport.tim
  }else{
  avatar.userData.support=supportShoes(avatar,ground,baseY)||soleSupport(avatar,ground,baseY);
  lastSupport={actor:avatar,action,time:action?.time,x,z,aim,y:avatar.position.y};
- }}
+ }
+ if(planted && !follow){Object.assign(planted,{x,z,aim,y:avatar.position.y});planted.orientation.copy(avatar.quaternion);}
+}
 function refreshRough(){if(roughPatch){holeObjects.remove(roughPatch);disposeWorld(roughPatch);roughPatch=null;}if(!players.length)return;if(terrain.turf || updatePlants || !grassBlade)return;roughPatch=makeRoughPatch(ground,surface,players[active],grassBlade);holeObjects.add(roughPatch);}
-let planning=false,lastFinderRay='';
+let planning=false,lastFinderRay='',finderZoom=false,addressHeading=0;
 function setPlanning(value){
  planning=value;
+ finderZoom=false;
  $('play').classList.toggle('planning',!!value);
  $('planToggle').setAttribute('aria-pressed',String(value==='overhead'));
  $('finderToggle').setAttribute('aria-pressed',String(value==='finder'));
@@ -1255,16 +1454,44 @@ function setPlanning(value){
  lastFinderRay='';resetPlan();resetFinder();
 }
 function togglePlan(mode='overhead'){
+ if(setup.cpuSeats?.[active])return;
  if(phase!=='ready' || loadBusy)return;
  setPlanning(planning===mode?false:mode);eventSound('plan');view(true);
+}
+function rangeFinderAction(){
+ if(setup.cpuSeats?.[active]||phase!=='ready'||loadBusy)return;
+ if(planning==='finder'){
+  finderZoom=!finderZoom;renderFinder($('finderValue').textContent,finderZoom);eventSound('plan');view(true);
+ }else togglePlan('finder');
 }
 function restartCameraCut(){
  const cover=$('cameraCurtain');
  // Alternate names so consecutive cuts restart without flushing pending styles.
  cover.dataset.cut=cover.dataset.cut==='first'?'second':'first';
 }
-function address(){trail?.setSeat(active);flightMarker?.userData.halo?.material.color.fromArray(flightSeats[active].boke);clearFruitFlight();stopSpecialVoice();ratedShot=false;ratingVersion=currentRatings;shotAccuracy=null;if(avatar)for(const item of avatar.userData.specialProps??[])item.prop.visible=false;
- specialArmed=null;specialGroundY=null;sections=null;shapeKeyboard.clear();setPlanning(false);swingFit=null;replayReadyAt=null;queuedReplay=null;swingBlend=null;stanceLocal=null;avatarOrigin=null;shape=loft=spin=0;shotTelemetry=null;trailPoints=[];if(trail)trail.clear();$('spin').value='0';$('spin').disabled=false;$('wind').disabled=false;$('club').disabled=false;const b=players[active];updateGroundPatch(b.x,b.z);b.y=contactCentre(b.x,b.z,ballRadius,ground(b.x,b.z));aim=Math.atan2(cup.x-b.x,cup.z-b.z);phase='ready';captureBoundary();placeSun(sun,new T.Vector3(b.x,b.y,b.z),sunDirection);gridManual=false;flightHeading.set(Math.sin(aim),0,Math.cos(aim));$('shot').disabled=false;$('shot').textContent='Start power';const distance=Math.hypot(cup.x-b.x,cup.z-b.z);puttGridHidden=false;greenRange=puttRange(distance);$('club').value=lieCode(surface(b.x,b.z))===1?'putter':distance<45?'wedge':distance<150?'iron':'driver';$('power').value=0;const preparing=loadAvatar();const cut=camera.position.distanceTo(new T.Vector3(b.x,b.y,b.z))>35;if(cut)restartCameraCut();refreshPuttGrid();view(cut);updateHUD();refreshRough();return preparing;}
+function address(){const flightStyle=trail?.setSeat(active);if(flightStyle)flightMarker?.userData.halo?.material.color.fromArray(flightStyle.boke);clearFruitFlight();stopSpecialVoice();ratedShot=false;ratingVersion=currentRatings;shotAccuracy=null;halfShot=false;if(avatar)for(const item of avatar.userData.specialProps??[])item.prop.visible=false;
+ specialArmed=null;specialGroundY=null;sections=null;shapeKeyboard.clear();setPlanning(false);replayReadyAt=null;queuedReplay=null;stanceLocal=null;avatarOrigin=null;shape=loft=spin=0;shotTelemetry=null;trailPoints=[];if(trail)trail.clear();$('spin').value='0';$('spin').disabled=false;$('wind').disabled=false;$('club').disabled=false;const b=players[active];updateGroundPatch(b.x,b.z);b.y=contactCentre(b.x,b.z,ballRadius,ground(b.x,b.z));const teeSlot=playingHole*5+(production?setup.tee:0);
+ const tee=terrain.c.tee[teeSlot].position;
+ holeObjects.userData.onBonnyTee=terrain.c.id==='course01' && Math.abs(b.x-tee[0])<.01 && Math.abs(b.z-tee[2])<.01;
+ const teeTarget=!b.strokes && terrain.c.pars[playingHole]>3 && teeRoutes?.[terrain.c.id]?.[teeSlot]?.[1];
+ aim=teeTarget?Math.atan2(teeTarget[0]-b.x,teeTarget[2]-b.z):Math.atan2(cup.x-b.x,cup.z-b.z);addressHeading=aim;phase='ready';captureBoundary();placeSun(sun,new T.Vector3(b.x,b.y,b.z),sunDirection);gridManual=false;flightHeading.set(Math.sin(aim),0,Math.cos(aim));$('shot').disabled=false;$('shot').textContent='Start power';const distance=Math.hypot(cup.x-b.x,cup.z-b.z);puttGridHidden=false;
+ const nextReplay=playback?.[playbackIndex];
+ const bagVersion=online.id?boundaryState.assetVersion:nextReplay?nextReplay.assetVersion:assetVersion;
+ showClubBag(bagVersion,nextReplay?.club);
+ const lie=lieCode(surface(b.x,b.z));
+ greenRange=puttRange(distance,usesStandardBag(bagVersion)?setup.headerUnit:undefined);
+ if(usesStandardBag(bagVersion)){
+  const choice=addressClub(roundPlayers[active],Math.hypot(distance,cup.y-b.y),lie,b.strokes===0);
+  $('club').value=choice.club;halfShot=choice.halfShot;
+ }else{
+  $('club').value=lie===1?'putter':distance<45?'wedge':distance<150?'iron':'driver';
+ }
+ cpuClubLock=setup.cpuSeats?.[active]?$('club').value:'';$('power').value=0;const preparing=loadAvatar();const from=camera.getWorldDirection(new T.Vector3());from.y=0;from.normalize();
+ const reversed=from.dot(new T.Vector3(Math.sin(aim),0,Math.cos(aim)))<.55;
+ if(reversed||camera.position.distanceTo(new T.Vector3(b.x,b.y,b.z))>35)restartCameraCut();
+ // A new shooter controls the address view immediately, even after a short
+ // approach rolls past the hole and leaves the follow camera facing back.
+ refreshPuttGrid();view(true);updateHUD();refreshRough();return preparing;}
 function disposeReadingGrid(grid){
  grid.removeFromParent();
  grid.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
@@ -1299,7 +1526,7 @@ function refreshPuttGrid(){
  }
  delete grid.userData.startedAt;puttGrid=grid;holeObjects.add(grid);
 }
-function view(snap=false){const b=players[active];if(!b)return;const p=new T.Vector3(b.x,b.y,b.z),air=b.mode==='air',groundY=ground(b.x,b.z);const distance=camera.position.distanceTo(p),visualScale=(["ready","meter","shape","swing"].includes(phase)?ballRadius:Math.max(ballRadius,displayRadius(distance,camera.fov,innerHeight,8)))/ballRadius;ballMesh.scale.setScalar(visualScale);ballMesh.position.copy(p);const drawnRadius=ballRadius*visualScale;
+function view(snap=false){const b=players[active];if(!b)return;const p=new T.Vector3(b.x,b.y,b.z),air=b.mode==='air',groundY=ground(b.x,b.z);const distance=camera.position.distanceTo(p);ballMesh.scale.setScalar(1);ballMesh.position.copy(p);const drawnRadius=ballRadius;
 if(Number.isFinite(groundY)&&p.y-groundY<drawnRadius*3){
  ballMesh.position.y=Math.max(p.y,contactCentre(b.x,b.z,drawnRadius,groundY,ground,true));
 }
@@ -1309,14 +1536,14 @@ if(entry){
 }
 if(specialArmed)presentSpecialBall(ballMesh);
 ballMesh.visible=(b.mode!=='holed'||!!entry) && !smokeCovers(b);
-if(flightMarker){flightMarker.position.copy(p);const k=distance*Math.tan(camera.fov*Math.PI/360)*22/Math.max(1,innerHeight);const rolling=phase==='moving' && b.mode==='roll' && shotClub!=='putter' && Math.hypot(b.vx,b.vz)>1;
+if(flightMarker){flightMarker.position.copy(p);const k=distance*Math.tan(camera.fov*Math.PI/360)*22/Math.max(1,gameFrame.height);const rolling=phase==='moving' && b.mode==='roll' && shotClub!=='putter' && Math.hypot(b.vx,b.vz)>1;
  flightMarker.scale.setScalar(Math.max(.09,k)*(rolling?.94:1));flightMarker.material.opacity=1;
  if(rolling)flightMarker.position.y=Math.max(flightMarker.position.y,ballMesh.position.y+.025);
  // Put the authored white core on the camera-facing side of the display ball.
  // The physical sphere, terrain occlusion and flight trajectory stay independent.
  if(air||rolling){
   const toward=camera.position.clone().sub(flightMarker.position).normalize();
-  flightMarker.position.addScaledVector(toward,ballRadius*visualScale+.002);
+  flightMarker.position.addScaledVector(toward,ballRadius+.002);
  }
  flightMarker.visible=(air || rolling) && distance>8 && ballMesh.visible;}
 if(flag.userData.cloth){
@@ -1332,13 +1559,21 @@ if(flag.userData.cloth){
 cupObjects.visible=!smokeCovers(cup);
 terrain.holeCut.value.z=cupObjects.visible?cupRadius:0;
 const ready=['ready','meter','shape'].includes(phase),f=new T.Vector3(Math.sin(aim),0,Math.cos(aim)),putt=$('club').value==='putter';
+const adjustedAim=phase==='ready'&&!putt&&!planning&&Math.abs(Math.sin(aim-addressHeading))>.002;
 if(teeGuide){
  // The recovered dotted guide belongs to aiming. A settled traditional tee has a clear foreground.
- teeGuide.visible=phase==='ready' && !putt && !planning && Math.abs(Math.sin(aim-Math.atan2(cup.x-b.x,cup.z-b.z)))>.002;
+ teeGuide.visible=adjustedAim;
  if(teeGuide.visible)teeGuide.userData.place(b,aim,ground);
 }
-if(aimMarker){const d=putt?Math.min(6,Math.hypot(cup.x-b.x,cup.z-b.z)):(estimatedRange($('club').value)||145),x=b.x+f.x*d,z=b.z+f.z*d,y=ground(x,z);aimMarker.visible=ready&&!planning&&!putt&&Number.isFinite(y);aimMarker.position.set(x,Number.isFinite(y)?y+.45:0,z);aimMarker.scale.setScalar(.7);}
-if(aimBeam){const d=putt?Math.min(6,Math.hypot(cup.x-b.x,cup.z-b.z)):(estimatedRange($('club').value)||145),x=b.x+f.x*d,z=b.z+f.z*d,y=ground(x,z);aimBeam.visible=ready&&!planning&&!putt&&Number.isFinite(y);aimBeam.position.set(x,Number.isFinite(y)?y+18:0,z);aimBeam.scale.set(1.3,36,1);}
+if(aimMarker)aimMarker.visible=false;
+if(aimBeam)aimBeam.visible=false;
+if(adjustedAim){
+ const d=estimatedRange($('club').value),x=b.x+f.x*d,z=b.z+f.z*d,y=ground(x,z);
+ if(Number.isFinite(y)){
+  if(aimMarker){aimMarker.visible=true;aimMarker.position.set(x,y+.45,z);aimMarker.scale.setScalar(.7);}
+  if(aimBeam){aimBeam.visible=true;aimBeam.position.set(x,y+18,z);aimBeam.scale.set(1.3,36,1);}
+ }
+}
 if(ballShadow){ballShadow.position.set(b.x,Number.isFinite(groundY)?groundY+.0015:-10000,b.z);ballShadow.visible=b.mode!=='holed'&&Number.isFinite(groundY);const altitude=Math.max(0,b.y-groundY);ballShadow.scale.setScalar(air?Math.min(2.2,.65+altitude*.07):.48);ballShadow.quaternion.copy(slopeQuaternion(b.x,b.z,ground,0)).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2));ballShadow.material.opacity=air?.38/(1+altitude*.09):.4;}
 if(b.bounces>lastBounce && phase==='moving'){
  lastBounce=b.bounces;
@@ -1359,14 +1594,19 @@ if(['moving','result'].includes(phase) && Number.isFinite(groundY) && performanc
  }
 }
 positionAvatar();
-if(partnerMesh){
- const other=players[1-active];partnerMesh.visible=!!other && other.strokes>0 && other.mode!=='holed' && !smokeCovers(other);
- if(other)partnerMesh.position.set(other.x,other.y,other.z);
+if(phase==='ready'){
+ refreshAddressAim();
+ if(!loadBusy && avatar && clubBinding)holeObjects.userData.faceGallery?.(avatar.position);
+}
+let meshIndex=0;
+for(let seat=0;seat<players.length;seat++)if(seat!==active){
+ const mesh=partnerMeshes[meshIndex++],other=players[seat];mesh.visible=!!other && other.strokes>0 && other.mode!=='holed' && !smokeCovers(other);
+ if(other)mesh.position.set(other.x,other.y,other.z);
 }
 guide.visible=ready&&!aimMarker;guide.position.copy(ballMesh.position);guide.setDirection(f);guide.setLength(putt?Math.min(5,Math.hypot(cup.x-b.x,cup.z-b.z)):10,.35,.22);
 const inMotion=['moving','result'].includes(phase);
 const selectedRange=putt?greenRange:estimatedRange($('club').value);
-const setup=planning==='finder'?finderCamera(p,f):planning?planCamera(p,f,selectedRange):addressCamera(inMotion && shotOrigin ? shotOrigin : p,f,putt);
+const setup=planning==='finder'?finderCamera(p,f):planning?planCamera(p,f,selectedRange):addressCamera(inMotion && shotOrigin ? shotOrigin : p,f,putt,holeObjects.userData.onBonnyTee);
 let target=setup.target,desired=setup.position,desiredFov=setup.fov;
  if(!planning && !inMotion && !putt && avatar?.userData.cameraHead){
   const top=avatar.userData.cameraTop.getWorldPosition(new T.Vector3());
@@ -1491,7 +1731,7 @@ const cameraGround=ground(desired.x,desired.z);if(Number.isFinite(cameraGround))
   const key=[camera.position.x,camera.position.y,camera.position.z,...camera.quaternion.toArray()].map(v=>v.toFixed(5)).join(',');
   if(key!==lastFinderRay){
    $('finderValue').textContent=readFinder(camera,p,ground,Math.min(850,terrain.c.world_size),terrain.solids,setup.headerUnit);
-   renderFinder($('finderValue').textContent);
+   renderFinder($('finderValue').textContent,finderZoom);
    lastFinderRay=key;
   }
  }else if(planning){
@@ -1512,7 +1752,7 @@ const cameraGround=ground(desired.x,desired.z);if(Number.isFinite(cameraGround))
  }
 }
 let miniSource=null,miniTerrain=null,miniHole='',miniTransform=null,miniFrame='';
-function drawMinimap(){if(!terrain||!players.length)return;const now=performance.now(),canvas=$('minimap'),ctx=canvas.getContext('2d'),b=players[active],c=terrain.c;const focus=[playingHole,production?setup.tee:0,cup.x,cup.z].join('/');if(miniTerrain!==terrain||miniHole!==focus){miniTerrain=terrain;miniHole=focus;const N=768;miniSource=document.createElement('canvas');miniSource.width=miniSource.height=N;canvas.width=canvas.height=N;const mc=miniSource.getContext('2d'),img=mc.createImageData(N,N),tee=c.tee[playingHole*5+(production?setup.tee:0)].position,tx=tee[0],tz=tee[2],dx=cup.x-tx,dz=cup.z-tz,len=Math.hypot(dx,dz)||1,fx=dx/len,fz=dz/len,sx=-fz,sz=fx,cx=(tx+cup.x)/2,cz=(tz+cup.z)/2;
+function drawMinimap(){if(!terrain||!players.length)return;const now=performance.now(),canvas=$('minimap'),ctx=canvas.getContext('2d'),b=players[active],c=terrain.c;const focus=[playingHole,production?setup.tee:0,cup.x,cup.z].join('/');if(miniTerrain!==terrain||miniHole!==focus){miniTerrain=terrain;miniHole=focus;const N=720;miniSource=document.createElement('canvas');miniSource.width=miniSource.height=N;canvas.width=canvas.height=N;const mc=miniSource.getContext('2d'),img=mc.createImageData(N,N),tee=c.tee[playingHole*5+(production?setup.tee:0)].position,tx=tee[0],tz=tee[2],dx=cup.x-tx,dz=cup.z-tz,len=Math.hypot(dx,dz)||1,fx=dx/len,fz=dz/len,sx=-fz,sz=fx,cx=(tx+cup.x)/2,cz=(tz+cup.z)/2;
 const alternatives=[...c.tee.slice(playingHole*5,playingHole*5+5),...c.cup.slice(playingHole*4,playingHole*4+4)].filter(p=>!p.possible_placeholder);
 const furthest=Math.max(...alternatives.map(({position:[x,,z]})=>Math.hypot(x-cx,z-cz)));
 const span=Math.max(Math.min(c.world_size,Math.max(90,len*1.28+40)),2.13*furthest);miniTransform={span,cx,cz,fx,fz,sx,sz};const pal={0:[26,105,65],1:[33,117,73],4:[25,88,55],5:[20,98,59],8:[26,73,51],11:[25,25,25],14:[22,22,23],17:[23,23,24],19:[128,126,119],24:[41,41,41],28:[31,37,41],29:[33,33,32]};
@@ -1548,7 +1788,8 @@ const xy=(x,z)=>{const dx=x-cx,dz=z-cz;return [(dx*sx+dz*sz)/span*N+N/2,N/2-(dx*
 ctx.clearRect(0,0,N,N);ctx.save();ctx.beginPath();ctx.arc(N/2,N/2,N/2-2,0,Math.PI*2);ctx.clip();ctx.drawImage(miniSource,0,0);
 const [tx,tz]=xy(cup.x,cup.z);
 if(minimapPanes.flag)ctx.drawImage(minimapPanes.flag,tx-N*.025,tz-N*.156,N*.156,N*.197);
-for(let i of [1-active,active]){
+for(let order=0;order<players.length;order++){
+ const i=(active+1+order)%players.length;
  const player=players[i];if(!player || player.mode==='holed')continue;
  const [x,z]=xy(player.x,player.z),size=N*(i===active?.072:.047);
  if(i===active && minimapPanes.arrow){
@@ -1556,7 +1797,7 @@ for(let i of [1-active,active]){
   const bearing=tracking?shotAim:aim;
   const angle=Math.atan2(sx*Math.sin(bearing)+sz*Math.cos(bearing),fx*Math.sin(bearing)+fz*Math.cos(bearing));
   if(tracking){
-   ctx.strokeStyle=ctx.fillStyle=active?'#ef431f':'#1464e8';ctx.lineWidth=N*.007;
+   ctx.strokeStyle=ctx.fillStyle=minimapStrokeColours[active]??minimapStrokeColours[0];ctx.lineWidth=N*.007;
    ctx.beginPath();ctx.moveTo(ox,oz);
    let px=ox,pz=oz;
    for(const sample of shotSamples){
@@ -1572,27 +1813,48 @@ for(let i of [1-active,active]){
 }ctx.restore();}
 let lastHudState='',gaugeSample=null;
 const hudPortraits=new Map();
+// Both native information panels contain the same 22×32 wind arrow. Only the
+// single-player member is needed in the public asset manifest.
+const windIndicator=nativeAssets.find(row=>row.source==='layout/commonres/parts/prt_glf_info_1s.bin'&&row.name==='wind_arrow^s');
+function updateWindIndicator(){
+ const icon=$('windDirectionIcon');
+ if(windIndicator&&icon.dataset.file!==windIndicator.file){icon.src=url(windIndicator.file);icon.dataset.file=windIndicator.file;}
+ const angle=windArrowAngle(shotWind(),aim);icon.hidden=angle===null||!windIndicator;
+ if(angle!==null)icon.style.transform=`rotate(${angle}deg)`;
+}
 function hudPortrait(id){
  if(!hudPortraits.has(id))hudPortraits.set(id,nativeAssets.find(x=>x.source.includes('/face/icon_'+id+'.bin')) || nativeAssets.find(x=>x.name.toLowerCase()==='icon_'+id));
  return hudPortraits.get(id);
 }
 function updateHUD(){const b=players[active];if(!b)return;
+ const canChooseShot=!setup.cpuSeats?.[active]&&roomOwnsInput();
+ const spinChoice=canChooseShot&&canCycleSpin($('club').value);
  const travelKey=phase==='moving' && shotClub==='putter'?Math.round(Math.hypot(b.x-b.startX,b.z-b.startZ)*328):0;
+ const canBackspin=!replayInput&&shotClub!=='putter'&&(phase==='meter'||phase==='shape'&&spinLock?.back&&performance.now()-meterStart<=spinTapMs);
  const windValue=$('wind').value;
  const windAim=windValue==='0'?0:Math.round(aim*180/Math.PI);
- const state=[travelKey,windAim,Math.round(aim*10000),specialArmed,energy[active],sections?.flat().join(),roundCourse,playingHole,active,roundPlayers.join(),phase,b.strokes,players[1-active]?.strokes,loadBusy,$('club').value,$('club').disabled,$('spin').value,windValue,shape,round.join(),greenRange,Math.round($('power').value*500),Math.round(Math.hypot(cup.x-b.x,cup.z-b.z)*2),puttGrid?.visible,phase==='shape'?Math.floor((performance.now()-meterStart)/18):0,innerWidth,innerHeight].join('|');
+const state=[canChooseShot,spinChoice,travelKey,windAim,canBackspin,Math.round(aim*10000),specialArmed,energy[active],sections?.flat().join(),roundCourse,playingHole,active,roundPlayers.join(),phase,b.strokes,players[(active+1)%players.length]?.strokes,loadBusy,$('club').value,$('club').disabled,$('spin').value,halfShot,windValue,shape,round.join(),greenRange,Math.round($('power').value*500),Math.round(Math.hypot(cup.x-b.x,cup.z-b.z)*2),puttGrid?.visible,phase==='shape'?Math.round(shapingFraction(performance.now()-meterStart,shotPower,legacyShortSweep())*shotPower*600):0,gameFrame.revision].join('|');
  if(state===lastHudState)return;
- lastHudState=state;$('p2card').hidden=players.length===1;const i=playingHole;hudText($('turn'),`HOLE ${i+1} · PAR ${terrain.c.pars[i]}`);hudText($('distance'),formatDistance(Math.hypot(cup.x-b.x,cup.z-b.z),1));hudText($('info'),'TO PIN · '+(setup.headerUnit==='m'?'m':'yd'));hudText($('range'),$('club').value==='driver'&&standardRatings[roundPlayers[active]]?driverDistance(standardRatings[roundPlayers[active]].yards)+' · Standard Club Set':'MAX '+formatDistance(estimatedRange($('club').value))+' (est.)');for(let j=0;j<players.length;j++){const name=roster[roundPlayers[j]]??roundPlayers[j].replace(/_/g,' ');hudText($('name'+(j+1)),name.charAt(0).toUpperCase()+name.slice(1));const portrait=$('portrait'+(j+1)),id=roundPlayers[j],src=hudPortrait(id);if(src&&portrait.dataset.file!==src.file){portrait.dataset.file=src.file;portrait.src=url(src.file);portrait.hidden=false;}else if(!src)portrait.hidden=true;hudText($('strokes'+(j+1)),players[j].mode==='holed'?`${players[j].strokes} strokes · holed`:`${players[j].strokes} strokes · total ${round[j]}`);$(j?'p2card':'p1card').classList.toggle('active',j===active);} hudText($('lie'),lieFor(surface(b.x,b.z)).name.toUpperCase()+' · STROKE '+(b.strokes+(phase==='moving'||phase==='result'||phase==='complete'?0:1)));hudText($('score'),'Round totals '+round.join(' / '));hudText($('percent'),Math.round(Number($('power').value)*100)+'%');hudText($('gaugeLabel'),phase==='shape'?'SHAPE':$('club').value==='putter'?'PUTT':'POWER');$('gaugeLabel').dataset.putt=$('club').value==='putter'?'1':'0';$('powerLock').style.display=['shape','swing','moving','result'].includes(phase)?'block':'none';$('powerLock').style.bottom=`${shotPower*100}%`;$('phaseFill').style.height=phase==='shape'?`${shapingFraction(performance.now()-meterStart,shotPower,bowserJrDrive())*shotPower*100}%`:'0';$('risk').style.display=$('club').value==='putter'?'none':'block';$('risk').style.height=surface(b.x,b.z)===19||surface(b.x,b.z)===11||surface(b.x,b.z)===14?'34%':'22%';hudText($('message'),loadBusy && !actorCache.has(roundPlayers[active])?'Preparing golfer…':phase==='complete'?round.length===1?'Hole complete · '+players[0].strokes+' strokes':playingHole===17?`Round complete · ${round[0]} / ${round[1]} · ${round[0]===round[1]?'Tie':round[0]<round[1]?'Player 1 wins':'Player 2 wins'}`:`Hole complete · ${players.map(p=>p.strokes).join(" / ")}`:phase==='result'?b.penalty?'Penalty · replay from previous lie':b.mode==='holed'?scoreName(b.strokes-terrain.c.pars[playingHole]):`${formatDistance(Math.hypot(b.x-b.startX,b.z-b.startZ),1)} · ${lieFor(surface(b.x,b.z)).name}`:'');$('message').classList.toggle('cupResult',phase==='result'&&b.mode==='holed');const activeId=roundPlayers[active],activeName=roster[activeId]??activeId.replace(/_/g,' ').replace(/^./,x=>x.toUpperCase()),stroke=b.strokes+(['ready','meter','shape','swing'].includes(phase)?1:0),range=$('club').value==='putter'?greenRange:estimatedRange($('club').value)||0,dist=Math.hypot(cup.x-b.x,cup.z-b.z),liePosition=shotOrigin && ['moving','result'].includes(phase)?shotOrigin:b,risk=$('club').value==='putter'?0:[19,11,14,17].includes(surface(liePosition.x,liePosition.z))?.37:.20;
-hudText($('holeTitle'),'Hole '+(i+1));hudText($('holePar'),'Par '+terrain.c.pars[i]+' · '+currentHeader());const arrow=windValue==='head4'?'↙ ':Number(windValue)>0?'→ ':Number(windValue)<0?'← ':'';hudText($('windDisplay'),arrow+windText(windValue));hudText($('opponentHUD'),players.length===1?'':(roster[roundPlayers[1-active]]??roundPlayers[1-active].replace(/_/g,' '))+' · '+players[1-active].strokes+' strokes');const driverLabel=standardRatings[activeId]?.yards;const selectedFeet=setup.headerUnit==='yd'?puttSetting(greenRange)?.feet:null;const puttFeet=$('club').value==='putter'?selectedFeet:null;const driverLabelText=driverLabel?driverDistance(driverLabel):formatDistance(estimatedRange('driver'));const activeRangeText=$('club').value==='driver'&&driverLabel?driverLabelText:puttFeet?puttFeet+' ft':formatDistance(range)+($('club').value==='putter'?'':' max');hudText($('activeClubRange'),activeRangeText);$('clubList').querySelector('[data-club=driver]').dataset.range=driverLabel?driverLabelText:formatDistance(estimatedRange('driver'));$('clubList').querySelector('[data-club=putter]').dataset.range=selectedFeet?selectedFeet+' ft':formatDistance(greenRange);if(lastClubIcon!==$('club').value){lastClubIcon=$('club').value;bindClubIcon(lastClubIcon,$('activeClubIcon'),url,assetBindings,()=>lastClubIcon===$('club').value).catch(console.warn);}const charge=$('shotCharge');charge.hidden=!setup.specialShots;
- charge.disabled=phase!=='ready'||energy[active]<100||$('club').value==='putter';
+ const clubList=$('clubList'),locked=!canChooseShot;
+ if(clubList.inert!==locked)clubList.inert=locked;
+ lastHudState=state;$('p2card').hidden=players.length===1;const i=playingHole;hudText($('turn'),`HOLE ${i+1} · PAR ${terrain.c.pars[i]}`);hudText($('distance'),formatDistance(Math.hypot(cup.x-b.x,cup.z-b.z),1));hudText($('info'),'TO PIN · '+(setup.headerUnit==='m'?'m':'yd'));hudText($('range'),$('club').value==='driver'&&standardRatings[roundPlayers[active]]?driverDistance(standardRatings[roundPlayers[active]].yards)+' · Standard Club Set':'MAX '+formatDistance(estimatedRange($('club').value)));for(let j=0;j<Math.min(2,players.length);j++){const name=roster[roundPlayers[j]]??roundPlayers[j].replace(/_/g,' ');hudText($('name'+(j+1)),name.charAt(0).toUpperCase()+name.slice(1));const portrait=$('portrait'+(j+1)),id=roundPlayers[j],src=hudPortrait(id);if(src&&portrait.dataset.file!==src.file){portrait.dataset.file=src.file;portrait.src=url(src.file);portrait.hidden=false;}else if(!src)portrait.hidden=true;hudText($('strokes'+(j+1)),players[j].mode==='holed'?`${players[j].strokes} strokes · holed`:`${players[j].strokes} strokes · total ${round[j]}`);$(j?'p2card':'p1card').classList.toggle('active',j===active);} hudText($('lie'),lieFor(surface(b.x,b.z)).name.toUpperCase()+' · STROKE '+(b.strokes+(phase==='moving'||phase==='result'||phase==='complete'?0:1)));hudText($('score'),'Round totals '+round.join(' / '));hudText($('percent'),Math.round(Number($('power').value)*100)+'%');hudText($('gaugeLabel'),phase==='shape'?'SHAPE':$('club').value==='putter'?'PUTT':'POWER');$('gaugeLabel').dataset.putt=$('club').value==='putter'?'1':'0';$('powerLock').style.display=['shape','swing','moving','result'].includes(phase)?'block':'none';$('powerLock').style.bottom=`${shotPower*100}%`;$('phaseFill').style.height=phase==='shape'?`${shapingFraction(performance.now()-meterStart,shotPower,legacyShortSweep())*shotPower*100}%`:'0';$('risk').style.display=$('club').value==='putter'?'none':'block';$('risk').style.height=surface(b.x,b.z)===19||surface(b.x,b.z)===11||surface(b.x,b.z)===14?'34%':'22%';hudText($('message'),loadBusy && !actorCache.has(roundPlayers[active])?'Preparing golfer…':phase==='complete'?round.length===1?'Hole complete · '+players[0].strokes+' strokes':playingHole>=lastHole()?roundSummary():`Hole complete · ${players.map(p=>p.strokes).join(' / ')}`:phase==='result'?b.penalty?'Penalty · replay from previous lie':b.mode==='holed'?scoreName(b.strokes-terrain.c.pars[playingHole]):`${formatDistance(Math.hypot(b.x-b.startX,b.z-b.startZ),1)} · ${lieFor(surface(b.x,b.z)).name}`:'');$('message').classList.toggle('cupResult',phase==='result'&&b.mode==='holed');const activeId=roundPlayers[active],activeName=roster[activeId]??activeId.replace(/_/g,' ').replace(/^./,x=>x.toUpperCase()),stroke=b.strokes+(['ready','meter','shape','swing'].includes(phase)?1:0),range=$('club').value==='putter'?greenRange:estimatedRange($('club').value)||0,dist=Math.hypot(cup.x-b.x,cup.z-b.z),liePosition=shotOrigin && ['moving','result'].includes(phase)?shotOrigin:b,risk=$('club').value==='putter'?0:[19,11,14,17].includes(surface(liePosition.x,liePosition.z))?.37:.20;
+hudText($('holeTitle'),'Hole '+(i+1));hudText($('holePar'),'Par '+terrain.c.pars[i]+' · '+currentHeader());updateWindIndicator();hudText($('windDisplay'),windText(windValue,setup.headerUnit,shotWind().speed));hudText($('opponentHUD'),players.length===1?'':players.map((p,seat)=>seat===active?'':(roster[roundPlayers[seat]]??roundPlayers[seat].replace(/_/g,' '))+' · '+p.strokes+' strokes').filter(Boolean).join('   /   '));const driverLabel=standardRatings[activeId]?.yards;const selectedFeet=setup.headerUnit==='yd'?puttSetting(greenRange)?.feet:null;const puttFeet=$('club').value==='putter'?selectedFeet:null;const driverLabelText=driverLabel?driverDistance(driverLabel):formatDistance(estimatedRange('driver'));const activeRangeText=$('club').value==='driver'&&driverLabel?driverLabelText:puttFeet?puttFeet+' ft':formatDistance(range)+($('club').value==='putter'?'':' max');hudText($('activeClubRange'),activeRangeText);const rangeKey=[activeId,setup.headerUnit,greenRange,halfShot?$('club').value:''].join('/');
+if(lastClubRangeKey!==rangeKey){
+ lastClubRangeKey=rangeKey;
+ for(const button of $('clubList').children){
+  const club=button.dataset.club;
+  button.dataset.range=club==='putter' && selectedFeet?selectedFeet+' ft':formatDistance(estimatedRange(club));
+ }
+}if(lastClubIcon!==$('club').value){lastClubIcon=$('club').value;bindClubIcon(lastClubIcon,$('activeClubIcon'),url,assetBindings,()=>lastClubIcon===$('club').value).catch(console.warn);}const charge=$('shotCharge');charge.hidden=!setup.specialShots;
+ charge.disabled=!canChooseShot||phase!=='ready'||energy[active]<100||$('club').value==='putter';
  charge.setAttribute('aria-label',(specialArmed?'Cancel ':'Ready ')+(specialShots[roundPlayers[active]]?.[0]??'special shot')+' · '+energy[active]+'%');
  charge.setAttribute('aria-pressed',String(!!specialArmed));charge.classList.toggle('full',energy[active]===100);charge.classList.toggle('armed',!!specialArmed);
- charge.firstElementChild.style.width=energy[active]+'%';hudText($('spinToggle'),$('club').value==='putter'?'Change putt range':'Spin: '+$('spin').options[$('spin').selectedIndex].textContent.replace(' spin',''));$('gridToggle').classList.toggle('primary',!!puttGrid&&puttGrid.visible);
+ charge.firstElementChild.style.width=energy[active]+'%';hudText($('spinToggle'),'Shot type: '+($('club').value==='putter'?(puttSetting(greenRange)?.label??'Long putt'):supportsHalfShot($('club').value)&&halfShot?'Half Shot':'Standard shot'));$('gridToggle').classList.toggle('primary',!!puttGrid&&puttGrid.visible);
 const priorPar=Array.from(roundScores.keys()).reduce((a,hole)=>a+(terrain.c.pars[hole]||0),0);
 const vector=shotWind();
 const bearing=(Math.atan2(vector.windX,vector.windZ)-aim)*180/Math.PI;
 drawNativeHeader({hole:i+1,par:terrain.c.pars[i],distance:currentHeader(),
- wind:windText(windValue),
+ wind:windText(windValue,setup.headerUnit,vector.speed),
  angle:vector.windX||vector.windZ?bearing:null,specials:setup.specialShots,
  players:players.map((ball,seat)=>{
   const id=roundPlayers[seat];
@@ -1600,9 +1862,11 @@ drawNativeHeader({hole:i+1,par:terrain.c.pars[i],distance:currentHeader(),
    score:round[seat]-priorPar+(phase==='result' && ball.mode==='holed'?ball.strokes-terrain.c.pars[i]:0)};
  })});
 const chosen=$('club'),clubArt=assetBindings['club:'+chosen.value];
-drawNativeClubs({items:Array.from(chosen.options,option=>option.textContent),selected:chosen.selectedIndex,
+const info=hasClubInfo(chosen.value),infoButton=$('clubInfoToggle');
+infoButton.hidden=!info||!production||phase!=='ready'||loadBusy||!roomOwnsInput()||!!setup.cpuSeats?.[active];
+drawNativeClubs({ball:b,turn:turnSequence,items:Array.from(chosen.options,option=>option.textContent),selected:chosen.selectedIndex,
  yard:chosen.value==='driver'&&driverLabel?driverLabelText:puttFeet?puttFeet+' ft':formatDistance(range),
- icon:clubArt?.file?url(clubArt.file):undefined});
+ icon:clubArt?.file?url(clubArt.file):undefined,info,infoButton});
 const shotMode=$('shotMode');
 shotMode.hidden=!['ready','meter','shape','moving'].includes(phase);
 if(phase==='shape' && spin && shotMode.dataset.spinFeedback!==String(spin)){
@@ -1610,7 +1874,14 @@ if(phase==='shape' && spin && shotMode.dataset.spinFeedback!==String(spin)){
  playLayoutEvent('mt_'+tag,tag,{Text:{text:spin>0?'Topspin':spin===-2?'Super Backspin':'Backspin',outline:2}});
  shotMode.dataset.spinFeedback=String(spin);
 }else if(phase==='ready')delete shotMode.dataset.spinFeedback;
-hudText(shotMode,specialArmed?specialShots[specialArmed][0]:phase==='moving'?'Fast-Forward':phase==='shape' && spin!==0?(spin===1?'Topspin':spin===-2?'Super backspin':'Backspin'):$('club').value==='putter'?(puttSetting(greenRange)?.label??'Long putt'):phase==='shape'?(loft>.1?'High trajectory':loft<-.1?'Low trajectory':'Shape shot'):Number($('spin').value)>0?'Topspin':Number($('spin').value)===-2?'Super backspin':Number($('spin').value)<0?'Backspin':'Standard shot');
+ if(!shotMode.hidden){
+  shotPrompt('shotTypeAction','nx_y',spinChoice?spinLabels[$('spin').value]:phase==='ready'&&info&&!specialArmed?'Shot Type':'');
+  shotPrompt('shotTopView','nx_x',phase==='ready'&&!info&&!specialArmed?'Top View':'');
+  shotPrompt('shotBackAction','nx_b',canBackspin?(phase==='shape'?'Super Backspin':'Backspin'):'');
+  const mode=phase==='moving'?'Fast-Forward':phase==='shape'?'Shape Shot':specialArmed?specialShots[specialArmed][0]:
+   chosen.value==='putter'?puttLabel(puttSetting(greenRange)):halfShot?'Half Shot':'Standard Shot';
+  shotPrompt('shotModeAction',phase==='moving'?'nx_b':phase==='shape'?'lstick_all':'nx_a',mode);
+ }
 
 const travel=$('shotTravel');
 travel.hidden=!['moving','result'].includes(phase);
@@ -1635,13 +1906,8 @@ const gaugeAim=origin===shotOrigin?shotAim:aim;
 if(!gaugeSample||gaugeSample.course!==terrain.c.id||gaugeSample.hole!==playingHole||gaugeSample.x!==origin.x||gaugeSample.z!==origin.z||gaugeSample.aim!==gaugeAim||gaugeSample.reach!==reach||gaugeSample.club!==gaugeClub){
  gaugeSample={course:terrain.c.id,hole:playingHole,club:gaugeClub,x:origin.x,z:origin.z,aim:gaugeAim,reach,addressLie:lieCode(surface(origin.x,origin.z)),bend:gaugeBend((x,z)=>ground(x,z,origin.y),origin.x,origin.z,gaugeAim,gaugeClub),green:greenBands(terrain,origin.x,origin.z,gaugeAim,reach,playingHole+1)};
 }
-updateGauge({reach,abbreviatedShape:bowserJrDrive(),capacity:sections?shapeSections(roundPlayers[active],1,ratingVersion):1,addressLie:gaugeSample.addressLie,bend:gaugeSample.bend,green:gaugeSample.green,displayUnit:setup.headerUnit,puttFeet,shift:meterShift,sections,landed:b.bounces>0 || phase==='result',power:Number($('power').value),locked:$('club').value==='putter'?puttFraction(shotPower,greenRange):shotPower,phase,shape,risk,sweep:phase==='shape'?shapingFraction(performance.now()-meterStart,shotPower,bowserJrDrive()):1,putt:$('club').value==='putter',range,driverYards:$('club').value==='driver'?driverLabel:null,distance:Math.hypot(cup.x-origin.x,cup.z-origin.z),lie:lieFor(surface(b.x,b.z)).name,stroke,score:(phase==='result' && b.mode==='holed'?b.strokes-terrain.c.pars[i]:0)+round[active]-priorPar,name:activeName});
+updateGauge({reach,abbreviatedShape:legacyShortSweep(),capacity:sections?shapeSections(roundPlayers[active],1,ratingVersion):1,addressLie:gaugeSample.addressLie,bend:gaugeSample.bend,green:gaugeSample.green,displayUnit:setup.headerUnit,puttFeet,shift:meterShift,sections,landed:b.bounces>0 || phase==='result',power:Number($('power').value),locked:$('club').value==='putter'?puttFraction(shotPower,greenRange):shotPower,phase,shape,risk,sweep:phase==='shape'?shapingFraction(performance.now()-meterStart,shotPower,legacyShortSweep()):1,putt:$('club').value==='putter',range,driverYards:$('club').value==='driver'?driverLabel:null,distance:Math.hypot(cup.x-origin.x,cup.z-origin.z),lie:lieFor(surface(b.x,b.z)).name,stroke,score:(phase==='result' && b.mode==='holed'?b.strokes-terrain.c.pars[i]:0)+round[active]-priorPar,name:activeName});
 if(activePortraitKey!==activeId){activePortraitKey=activeId;$('activePortrait').hidden=true;bindPortrait(activeId,$('activePortrait'),nativeManifest,url,()=>activePortraitKey===activeId,assetBindings).catch(console.warn);}
-}
-function prepareSwingFit(a){
- const initial=stanceLocal?.clone()||new T.Vector3();
- impactTime=1.15;shotTelemetry=null;swingBlend=null;
- swingFit={action:a,steps:fitSwing(a),initial,stance:stanceLocal,rotation:clubBinding.contactRotation,done:false};
 }
 function contactSound(lie,club){
  if(lie===19)return 'sand';
@@ -1657,6 +1923,12 @@ let forecast=null;
 // independent of subsequent aim changes. World units per metre remain provisional.
 function shotWind(){
  const value=$('wind').value;
+ if(Object.hasOwn(windStrengths,value)){
+  if(windCache?.value!==value||windCache.seed!==windSeed||windCache.hole!==playingHole){
+   windCache={value,seed:windSeed,hole:playingHole,...sampleWind(value,windSeed,playingHole)};
+  }
+  return windCache;
+ }
  if(value==='breeze2'){
   const {mph,bearing}=windPresets.breeze2,angle=bearing*Math.PI/180;
   return {windX:mph*.44704*Math.sin(angle),windZ:mph*.44704*Math.cos(angle)};
@@ -1668,9 +1940,80 @@ function shotWind(){
  return {windX:speed*(-Math.cos(angle)*dx+Math.sin(angle)*dz)/span,
   windZ:speed*(-Math.cos(angle)*dz-Math.sin(angle)*dx)/span};
 }
+function strokePhysics(version){
+ return version===assetVersion?{launchSurface:ground,screenCurve:true}:{};
+}
+function simulateCpuShot(command,source,seat,wind){
+ const golfer=roundPlayers[seat],code=lieCode(surface(source.x,source.z));
+ const power=command.club==='putter'?puttPower(command.power,command.puttRange??greenRange):command.power;
+ const optionRange=command.club==='putter'?(command.puttRange??greenRange):null;
+ const dry=!['rainy','snow'].includes(loadedConfig?.courseConditions);
+ const short=optionRange===10&&code===1&&dry;
+ const parts=command.club==='putter' || command.special?null:[[command.shape,0]];
+ const effect=command.special?specialShots[golfer]?.[1]:undefined;
+ const sim=launch({...source},command.club,power,command.aim,{...strokePhysics(assetVersion),puttRange:optionRange,shortGreenPutt:short,standardGolfer:golfer,dryGreen:dry,halfShot:command.halfShot,
+  spin:command.spin,curve:command.shape,loft:command.loft,driverScale:driverRangeRatio(golfer,currentRatings),
+  sections:parts,specialEffect:effect,shocked:thunderPower(source,command.club,power,specialAreas,seat),...wind});
+ for(let n=0;n<900&&['air','roll'].includes(sim.mode);n++){
+  const prior=sim.mode;step(sim,ground,cup,1/120,surface);
+  const floor=ground(sim.x,sim.z,sim.y),water=waterPenalty(sim,waterHeight(sim.x,sim.z),floor);
+  if(water){sim.mode='penalty';sim.penalty=true;break;}
+  if(prior===sim.mode&&sim.mode==='rest')break;
+ }
+ const remaining=Math.hypot(cup.x-sim.x,cup.z-sim.z);
+ if(sim.mode==='holed')return 0;
+ if(sim.mode==='penalty')return 10000+remaining;
+ if(sim.mode!=='rest')return 2000+remaining;
+ const lie=lieCode(surface(sim.x,sim.z));
+ const surfaceCost=lie===19?12:[11,14,17].includes(lie)?5:lie===8?2:0;
+ return remaining+surfaceCost+(sim.partnerHit?4:0);
+}
+async function planLocalCpuTurn(){
+ const seat=active,source=players[seat],golfer=roundPlayers[seat];
+ if(!source||!setup.cpuSeats?.[seat]||phase!=='ready'||loadBusy||!clubBinding||online.id)return;
+ const key=[playingHole,seat,source.strokes,source.x.toFixed(3),source.z.toFixed(3)].join('/');
+ if(cpuPlanning||cpuPlanningKey===key)return;
+ cpuPlanning=true;cpuPlanningKey=key;const token=++cpuPlanningToken,skill=setup.cpuSkill||'Champ';
+ const distance=Math.hypot(cup.x-source.x,cup.z-source.z),lie=lieCode(surface(source.x,source.z));
+ const clubs=lie===1?['putter']:standardBag(golfer).filter(club=>club!=='putter')
+  .sort((a,b)=>Math.abs(Math.log(Math.max(6,estimatedRange(a))/Math.max(6,distance)))-Math.abs(Math.log(Math.max(6,estimatedRange(b))/Math.max(6,distance))))
+  .slice(0,cpuProfile(skill).clubs);
+ if(lie===4)clubs.unshift('putter');
+ const wind=shotWind(),special=setup.specialShots&&energy[seat]===100&&skill!=='Amateur'&&distance>40?golfer:null;
+ const candidates=cpuCandidates({skill,clubs,aim:Math.atan2(cup.x-source.x,cup.z-source.z),puttRange:greenRange,distance,
+  golfer,ratingVersion:currentRatings,wind:$('wind').value,special});
+ if(halfShot)for(const candidate of candidates){
+  if(candidate.club===$('club').value && !candidate.special)candidate.halfShot=true;
+ }
+ let best=null;
+ const current=()=>token===cpuPlanningToken&&pausedAt===null&&phase==='ready'&&active===seat&&players[seat]===source&&setup.cpuSeats?.[seat];
+ try{
+  for(let i=0;i<candidates.length;i++){
+   if(!current()){if(token===cpuPlanningToken)cpuPlanningKey='';return;}
+   const command=candidates[i],score=simulateCpuShot(command,source,seat,wind);
+   if(Number.isFinite(score)&&(!best||score<best.score))best={command,score};
+   if(i%2===1)await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  if(!current()){if(token===cpuPlanningToken)cpuPlanningKey='';return;}
+  if(!best)throw Error('No legal CPU shot could be simulated');
+  const seed=(randomState^(playingHole+1)*0x9e3779b9^(seat+3)*0x85ebca6b^(source.strokes+11))>>>0;
+  const command=executeCpuShot(best.command,{skill,seed,golfer,ratingVersion:currentRatings,
+   sectionCount:shapeSections});
+  cpuLastPlan={hole:playingHole+1,seat,golfer,skill,decision:best.score,candidateCount:candidates.length,command:{...command}};
+  cpuDriving=true;playback=[{...command,assetVersion}];playbackIndex=0;replayReadyAt=null;
+ }catch(error){
+  console.error('Local CPU planning failed',error);
+  if(current()&&candidates[0]){
+   const fallback=executeCpuShot(candidates[0],{skill,seed:(randomState+seat+playingHole)>>>0,golfer,ratingVersion:currentRatings,sectionCount:shapeSections});
+   cpuLastPlan={hole:playingHole+1,seat,golfer,skill,candidateCount:0,fallback:true,command:{...fallback}};
+   cpuDriving=true;playback=[{...fallback,assetVersion}];playbackIndex=0;replayReadyAt=null;
+  }
+ }finally{if(token===cpuPlanningToken)cpuPlanning=false;}
+}
 function recordedWind(){
  const value=$('wind').value;
- return Object.hasOwn(windPresets,value)?{preset:value,...shotWind()}:Number(value);
+ const vector=shotWind();
+ return Object.hasOwn(windStrengths,value)||Object.hasOwn(windPresets,value)?{preset:value,windX:vector.windX,windZ:vector.windZ}:Number(value);
 }
 function impactDeviation(club,power,code,draw){
  const value=shotDeviation(power,code,club,draw);
@@ -1682,7 +2025,7 @@ function prepareForecast(){
  prepareContact(contactSound(code,shotClub));
  const next=(Math.imul(1664525,randomState)+1013904223)>>>0;
  const deviation=impactDeviation(shotClub,shotPower,code,()=>next/4294967296);
- forecast=launch(ball,shotClub,shotPower,shotAim+deviation.angle,{puttRange:shotPuttRange,shortGreenPutt,spin,curve:shape,loft,driverScale:ratedShot?driverRangeRatio(roundPlayers[active],ratingVersion):1,sections:activeSections(),shocked:thunderPower(players[active],shotClub,shotPower,specialAreas,active),specialEffect:specialShots[specialArmed]?.[1],...shotWind()});
+ forecast=launch(ball,shotClub,shotPower,shotAim+deviation.angle,{...strokePhysics(shotVersion),puttRange:shotPuttRange,shortGreenPutt,standardGolfer,dryGreen,halfShot,spin,curve:shape,loft,driverScale:ratedShot?driverRangeRatio(roundPlayers[active],ratingVersion):1,sections:activeSections(),shocked:thunderPower(players[active],shotClub,shotPower,specialAreas,active),specialEffect:specialShots[specialArmed]?.[1],...shotWind()});
  landingPlan=null;
 }
 function advanceForecast(){
@@ -1698,6 +2041,7 @@ function advanceForecast(){
 function bowserJrDrive(){
  return roundPlayers[active]==='koopa_jr' && shotClub==='driver' && shotPower>=.95;
 }
+function legacyShortSweep(){return ratingVersion<3 && bowserJrDrive();}
 function driveSwingSeconds(){
  if(shotClub!=='driver')return null;
  if(bowserJrDrive())return .45;
@@ -1705,29 +2049,10 @@ function driveSwingSeconds(){
 }
 // Every displacement uses the same fixed step as the active shot. The opponent
 // keeps its stroke count and can take its next turn only after both balls settle.
-function specialContact(ball,previousBounces){
- const kind=ball.specialEffect;
- if((ball.specialLanded && kind!=='skipper') || !kind || ball.mode==='penalty')return;
- const landed=ball.bounces>previousBounces || (!ball.specialLanded && ball.mode==='roll');
- if(landed)ball.specialLanded=true;
- if(landed && ['smoke','bomb','lightning'].includes(kind)){
-   if(kind==='smoke')shotCue('smoke');
-   const points=kind==='bomb'?bombletsAt(ball,shotAim,ground):[];
-   const visual=makeSpecialField(kind,ball,points,{...avatar.userData.fieldAssets,smoke:specialSmoke},ground,performance.now());
-   const area={kind,seat:active,x:ball.x,y:ball.y,z:ball.z,points,...visual};
-   holeObjects.add(area.group);specialAreas.push(area);
-   const seat=1-active,other=players[seat];
-   if(kind==='bomb' && other?.strokes && other.mode==='rest' && !displaced){
-     const point=touchBomblet(other,points);
-     if(point){
-       const moving=launch(other,'wedge',.2,shotAim);
-       moving.nextEffect=other.nextEffect;bombImpulse(moving,point,shotAim);
-       displaced={seat,origin:{...other},acc:0};players[seat]=moving;ball.partnerHit=true;
-     }
-   }
- }
- if(kind==='ice' && landed){
-   shotCue('ice');
+function installField(area,assets){
+ const {kind,points=[]}=area,ball={x:area.x,y:area.y??ground(area.x,area.z),z:area.z};
+ let group,advance,dispose;
+ if(kind==='ice'){
    // Conform the frozen surface to the current native support layer.
    const geo=new T.PlaneGeometry(24,24,30,30);geo.rotateX(-Math.PI/2);
    const vertices=geo.attributes.position;
@@ -1744,14 +2069,32 @@ function specialContact(ball,previousBounces){
        float gleam=texture2D(spark,fract(uvIce*9.)).a;
        gl_FragColor=vec4(mix(vec3(.53,.81,.95),vec3(.96,.99,1.),gleam),edge*(.42+.39*gleam));}`
    });
-   const group=new T.Mesh(geo,material);holeObjects.add(group);
-   specialAreas.push({kind,seat:active,x:ball.x,z:ball.z,group,material});
+   group=new T.Mesh(geo,material);
+   dispose=()=>{group.removeFromParent();geo.dispose();material.dispose();};
+ }else({group,advance,dispose}=makeSpecialField(kind,ball,points,{...assets,smoke:specialSmoke},ground,performance.now()));
+ holeObjects.add(group);specialAreas.push({...area,...ball,points,group,advance,dispose});
+}
+function specialContact(ball,previousBounces){
+ const kind=ball.specialEffect;
+ if((ball.specialLanded && kind!=='skipper') || !kind || ball.mode==='penalty')return;
+ const landed=ball.bounces>previousBounces || (!ball.specialLanded && ball.mode==='roll');
+ if(landed)ball.specialLanded=true;
+ if(landed && ['smoke','bomb','lightning'].includes(kind)){
+   if(kind==='smoke')shotCue('smoke');
+   const points=kind==='bomb'?bombletsAt(ball,shotAim,ground):[];
+   installField({kind,seat:active,x:ball.x,y:ball.y,z:ball.z,points},avatar.userData.fieldAssets);
+   if(kind==='bomb')displaced=displaceOpponents(players,active,ball,displaced,other=>{
+     const point=touchBomblet(other,points);if(!point)return null;
+     const moving=launch(other,'wedge',.2,shotAim);
+     moving.nextEffect=other.nextEffect;bombImpulse(moving,point,shotAim);return moving;
+   },shotVersion===assetVersion);
  }
- const other=players[1-active];
- if(displaced||!other)return;
- const moving=motion.deflectPartner(ball,other,landed,shotAim);
- if(!moving)return;
- displaced={seat:1-active,origin:{...other,nextEffect:moving.nextEffect},acc:0};players[1-active]=moving;ball.partnerHit=true;
+ if(kind==='ice' && landed){
+   shotCue('ice');
+   installField({kind,seat:active,x:ball.x,y:ball.y,z:ball.z},avatar.userData.fieldAssets);
+ }
+ displaced=displaceOpponents(players,active,ball,displaced,
+  (other,seat)=>motion.deflectPartner(ball,other,landed,shotAim,seat),shotVersion===assetVersion);
 }
 const fruitCup={x:Infinity,z:Infinity};
 let fruitFlight=[],useFruitSpread=true;
@@ -1778,12 +2121,10 @@ function stepFruitFlight(dt,main){
   const water=waterPenalty(body,waterHeight(body.x,body.z),ground(body.x,body.z));
   if(!body.bounces && body.mode==='air' && !water)continue;
   body.spent=true;visual.prop.visible=false;
-  const other=players[1-active];
-  const struck=!water && body.mode!=='penalty' && !displaced && other && motion.deflectPartner(body,other,true,shotAim);
-  if(struck){
-   displaced={seat:1-active,origin:{...other},acc:0};players[1-active]=struck;main.partnerHit=true;
-  }
-  fruit.impact={x:body.x,y:body.y,z:body.z,time:body.time,water:!!water,hit:!!struck};
+  if(!water&&body.mode!=='penalty')displaced=displaceOpponents(players,active,body,displaced,
+   (other,seat)=>motion.deflectPartner(body,other,true,shotAim,seat),shotVersion===assetVersion);
+  if(body.partnerHit)main.partnerHit=true;
+  fruit.impact={x:body.x,y:body.y,z:body.z,time:body.time,water:!!water,hit:!!body.partnerHit};
  }
 }
 function drawFruitFlight(){
@@ -1793,16 +2134,18 @@ function drawFruitFlight(){
 }
 function movePartner(dt){
  if(!displaced)return;
- const {seat,origin}=displaced,b=players[seat];
- const floor=(x,z)=>ground(x,z,b.y);
- displaced.acc+=dt;
- while(displaced.acc>=1/240 && (b.mode==='air'||b.mode==='roll')){
-   step(b,floor,{x:Infinity,z:Infinity},1/240,surface);displaced.acc-=1/240;
+ for(const [seat,entry] of displaced){
+  const b=players[seat],floor=(x,z)=>ground(x,z,b.y);
+  entry.acc+=dt;
+  while(entry.acc>=1/240 && (b.mode==='air'||b.mode==='roll')){
+   step(b,floor,fruitCup,1/240,surface);entry.acc-=1/240;
    if(waterPenalty(b,waterHeight(b.x,b.z),floor(b.x,b.z)))b.mode='penalty';
+  }
+  if(b.mode==='air'||b.mode==='roll')continue;
+  if(b.mode==='penalty')players[seat]=entry.origin;
+  displaced.delete(seat);
  }
- if(b.mode==='air'||b.mode==='roll')return;
- if(b.mode==='penalty')players[seat]=origin;
- displaced=null;
+ if(!displaced.size)displaced=null;
 }
 function advanceBombContacts(ball){
  for(const area of specialAreas){
@@ -1826,6 +2169,7 @@ function activeSections(){
  return sections?.some(pair=>pair[0]||pair[1])?sections:null;
 }
 function readySpecial(){
+ if(setup.cpuSeats?.[active]&&!cpuPlaybackArming)return;
  if(phase!=='ready' || loadBusy || !avatar || !setup.specialShots || energy[active]!==100 || $('club').value==='putter')return;
  if(specialArmed){stopSpecialVoice();specialArmed=null;specialGroundY=null;holdAddress();}
  else{
@@ -1836,198 +2180,407 @@ function readySpecial(){
  }
  updateHUD();
 }
-$('shotCharge').onclick=readySpecial;
-let roomEpoch=null, roomPlayback=null, roomObservation=null, awaitingCommand=null;
+$('shotCharge').onclick=()=>{if(roomOwnsInput())readySpecial();};
+let roomEpoch=null, roomPlayback=null, roomObservation=null, observationConnection=null, awaitingCommand=null, commandConnection=null;
 function roomOwnsInput(){
  const m=online.state;
- return !online.id || !!(online.connected && m?.online.every(Boolean) && m.round?.phase==='ready' && !m.pending && m.round.active===m.seat && m.round.sequence===turnSequence && roomEpoch===m.epoch);
+ return !online.id || !!(online.connected&&m?.phase==='playing'&&!m.disputed&&!m.participants[m.seat]?.withdrawn&&m.round?.phase==='ready'&&
+  !m.pending&&m.round.active===m.seat&&m.round.sequence===turnSequence&&roomEpoch===m.epoch);
+}
+function sameField(a,b){return a.seat===b.seat&&a.kind===b.kind&&Math.hypot(a.x-b.x,a.z-b.z)<.035;}
+function restoreFields(zones){
+ specialAreas=specialAreas.filter(area=>{
+  if(zones.some(z=>sameField(z,area)))return true;
+  area.dispose?.();return false;
+ });
+ for(const zone of zones){
+  const existing=specialAreas.find(area=>sameField(area,zone));
+  if(existing){zone.points?.forEach((p,i)=>{if(existing.points[i])existing.points[i].spent=p.spent;});continue;}
+  const assets=actorCache.get(roundPlayers[zone.seat])?.ready?.actor?.userData.fieldAssets;
+  installField(structuredClone(zone),assets);
+ }
+}
+function reportRoomShot(m){
+ // The visual replay has already placed a penalty ball back at its prior lie.
+ const b=players[active],result={mode:b.penalty?'penalty':b.mode,x:b.x,y:b.y,z:b.z};
+ const command=roomPlayback;
+ if(command.special){
+  const others=[];
+  for(const [seat,prior] of m.round.players.entries()){
+   const ball=players[seat];if(seat===active||prior.withdrawn||prior.ball.holed)continue;
+   if(Math.hypot(ball.x-prior.ball.x,ball.y-prior.ball.y,ball.z-prior.ball.z)<.00001&&ball.nextEffect===prior.ball.nextEffect)continue;
+   others.push({seat,x:ball.x,y:ball.y,z:ball.z,...(ball.nextEffect?{nextEffect:ball.nextEffect}:{})});
+  }
+  if(others.length)result.partners=others;
+  const added=specialAreas.findLast(area=>area.seat===active&&!(m.round.zones??[]).some(z=>sameField(z,area)));
+  if(added){const {x,y,z,kind,points}=added;result.zone={x,y,z,kind,...(points?.length?{points:points.map(p=>({...p,spent:!!p.spent}))}:{})};}
+ }
+ roomObservation={sequence:command.sequence,result};observationConnection=null;sendRoomObservation();
+}
+function restoreRoomBoundary(m){
+ const r=m.round;restoreFields(r.zones??[]);displaced=null;
+ for(const [i,p] of r.players.entries()){
+  delete players[i].nextEffect;
+  Object.assign(players[i],p.ball,{mode:p.ball.holed?'holed':'rest',strokes:p.strokes});
+  if(p.energy!=null)energy[i]=p.energy;
+ }
+ roundScores.clear();for(const row of r.scores??[])roundScores.set(row.hole,[...row.strokes]);
+ if(r.phase==='complete'&&!m.endReason&&!roundScores.has(r.hole))roundScores.set(r.hole,r.players.map(p=>p.strokes));
+ round=players.map((_,seat)=>Array.from(roundScores.values()).reduce((sum,strokes)=>sum+(strokes[seat]??0),0));
+ active=r.active;honor=r.honour??active;randomState=r.seed;turnSequence=r.sequence;roomEpoch=m.epoch;
+ roomObservation=null;roomPlayback=null;awaitingCommand=null;playback=null;queuedReplay=null;replayReadyAt=null;
+ if(r.phase==='complete'){
+  pausedAt=null;$('panel').hidden=true;
+  phase='complete';refreshScorecard();shell.result({hole:r.hole+1,final:true});return;
+ }
+ courseMusic(terrain.c.id);address();
 }
 function updateRoom(){
  const m=online.state,r=m?.round;
- if(!online.id||!r||!players.length||loadBusy||!clubBinding)return;
- if(phase==='ready'&&(roomEpoch!==m.epoch || turnSequence!==r.sequence)&&!roomPlayback){
-  for(const [i,p] of r.players.entries())Object.assign(players[i],p.ball,{mode:p.ball.holed?'holed':'rest',strokes:p.strokes});
-  active=r.active;randomState=r.seed;turnSequence=r.sequence;roomEpoch=m.epoch;roomObservation=null;awaitingCommand=null;
-  if(r.phase==='complete'){roundScores.set(playingHole,r.players.map(p=>p.strokes));round=r.players.map(p=>p.strokes);phase='complete';shell.result({hole:1,final:true});return;}
-  address();return;
+ if(!online.id||!r||!players.length||loadBusy||!clubBinding||r.hole!==playingHole||!['playing','results'].includes(m.phase))return;
+ const late=turnSequence<r.sequence;
+ if(roomEpoch!==m.epoch||late||r.phase==='complete'&&m.endReason&&phase!=='complete'||phase==='ready'&&(active!==r.active||r.phase==='complete')){
+  restoreRoomBoundary(m);return;
  }
- if(m.pending?.sequence===turnSequence && !roomPlayback){
+ if(phase==='result'&&roomPlayback&&!displaced&&!roomObservation&&m.pending?.sequence===roomPlayback.sequence)reportRoomShot(m);
+ if(phase==='result'&&r.sequence===turnSequence&&performance.now()>=advanceAt&&!displaced){
+  clearOpponentAreas();restoreRoomBoundary(m);return;
+ }
+ if(phase==='awaitingRoom'&&awaitingCommand&&commandConnection!==online.connection&&roomOwnsInput()){
+  // After reconnect, the fresh room snapshot may show that the first socket
+  // closed before the command arrived. The server still owns this sequence.
+  if(sendRoom('shot',{command:awaitingCommand}))commandConnection=online.connection;
+ }
+ if(m.pending?.sequence===turnSequence&&!roomPlayback){
   if(phase==='awaitingRoom'&&awaitingCommand){roomPlayback=m.pending;awaitingCommand=null;beginSwing();}
-  else if(phase==='ready'){roomPlayback=m.pending;playback=[{...m.pending,wind:'0'}];playbackIndex=0;replayReadyAt=null;}
+  else if(phase==='ready'){
+   roomPlayback=m.pending;playback=[{...m.pending,wind:String(m.rules.wind)}];playbackIndex=0;replayReadyAt=null;
+  }
  }
- if(phase==='result'&&r.sequence===turnSequence){roomObservation=null;roomPlayback=null;}
 }
-online.addEventListener('change',()=>{
- if(online.connected&&roomObservation&&online.state?.pending?.sequence===roomObservation.sequence)sendRoom('settled',roomObservation);
-});
+function sendRoomObservation(){
+ if(online.connected&&roomObservation&&observationConnection!==online.connection&&online.state?.pending?.sequence===roomObservation.sequence){
+  if(sendRoom('settled',roomObservation))observationConnection=online.connection;
+ }
+}
+online.addEventListener('change',sendRoomObservation);
 online.addEventListener('rejected',()=>{if(phase==='awaitingRoom'){awaitingCommand=null;address();}});
 function beginSwing(){
 
- const command=shotCommand(boundaryState,{puttRange:shotPuttRange,rated:ratedShot,club:shotClub,aim:shotAim,power:shotPower,spin,shape,loft,sections:activeSections(),special:specialArmed});
+ const command=shotCommand(boundaryState,{puttRange:shotPuttRange,halfShot,rated:ratedShot,club:shotClub,aim:shotAim,power:shotPower,spin,shape,loft,sections:activeSections(),special:specialArmed});
  if(!acceptsShot(boundaryState,command,active,CLUBS))throw Error('Invalid shot command');
+ cpuDriving=false;
  if(online.id&&!roomPlayback){
   if(!roomOwnsInput()||!sendRoom('shot',{command})){address();return;}
-  awaitingCommand=command;phase='awaitingRoom';return;
+  awaitingCommand=command;commandConnection=online.connection;phase='awaitingRoom';return;
  }
  lastCommand=command;turnSequence++;prepareForecast();
- useFruitSpread=!playback || !specialArmed || specialArmed!=='hanachan' || !!queuedFruitSpread;
- recorded.push({...(shortGreenPutt?{assetVersion}:{}),...(command.puttRange?{puttRange:command.puttRange}:{}),...(specialArmed==='hanachan' && useFruitSpread?{fruitSpread:true}:{}),...(ratedShot?{rated:true,ratingVersion}:{}),club:shotClub,power:shotPower,aim:shotAim,spin,shape,loft,wind:$('wind').value,...(command.sections?{sections:command.sections}:{}),...(specialArmed?{special:specialArmed}:{})});
+ useFruitSpread=!!roomPlayback || !playback || !specialArmed || specialArmed!=='hanachan' || !!queuedFruitSpread;
+ recorded.push({...(shotVersion?{assetVersion:shotVersion}:{}),...(halfShot?{halfShot:true}:{}),...(command.puttRange?{puttRange:command.puttRange}:{}),...(specialArmed==='hanachan' && useFruitSpread?{fruitSpread:true}:{}),...(ratedShot?{rated:true,ratingVersion}:{}),club:shotClub,power:shotPower,aim:shotAim,spin,shape,loft,wind:$('wind').value,...(command.sections?{sections:command.sections}:{}),...(specialArmed?{special:specialArmed}:{})});
  $('replay').disabled=false;
  if(avatar)positionAvatar();
  $('club').disabled=true;phase='swing';swingStart=performance.now();$('shot').disabled=true;
  if(specialArmed){
    energy[active]=0;const clip=playClip('spshot_swing_all',false);specialVoice(specialArmed,'swing');
-   swingFit=null;swingBlend=null;shotTelemetry=null;
+   shotTelemetry=null;
    // The Bowser Jr. special driver's face crosses the native ball locator at frame 194.
    impactTime=specialArmed==='koopa_jr'?194/60:specialArmed==='soba'?195/60:clip.getClip().duration*.81;
    avatarOrigin=avatar.position.clone();return;
  }
  const a=playClip(familyFor(shotClub)+'_swing_all',false);
- if(!a||!clubBinding){swingFit=null;impactTime=1.15;shotTelemetry=null;if(avatar)avatarOrigin=avatar.position.clone();return;}
- if(swingFit?.action!==a)prepareSwingFit(a);
+ if(!a||!clubBinding){impactTime=1.15;shotTelemetry=null;if(avatar)avatarOrigin=avatar.position.clone();return;}
+ const strike=clubBinding.strike;
+ impactTime=strike?.impactTime??Math.min(1.15,a.getClip().duration);
+ shotTelemetry=strike?{...strike}:null;
  a.time=1/60;
  const seconds=driveSwingSeconds();
- a.timeScale=seconds?(swingFit.done?(impactTime-a.time)/seconds:1.5):1;
+ a.timeScale=seconds?(impactTime-a.time)/seconds:1;
  a.paused=false;
 }
-function advanceSwingFit(budget=3){
- const fit=swingFit;
- if(!fit || (fit.done && phase!=='swing'))return;
- const liveTime=action.time,liveRotation=clubBinding.contactRotation,end=performance.now()+budget;
- stanceLocal=fit.stance;clubBinding.contactRotation=fit.rotation;
- fittingImpact=true;
- while(!fit.done){
-  fit.done=fit.steps.next().done;
-  if(performance.now()>=end)break;
+// Solve the forward crossing on the authored clip once, while the address is
+// being prepared. The same planted shoes and lie support serve the entire stroke.
+function prepareAddressSwing(){
+ const bind=clubBinding,ball=players[active],family=familyFor($('club').value);
+ const held=action,heldTime=held?.time??0,heldPaused=held?.paused;
+ if(!held)return;
+ positionAvatar();updateClub();
+ if(bind.driverGrips){
+  const start=bind.addressOffset?.clone()??new T.Vector3();
+  const offset=start.clone();
+  const at=t=>{
+   bind.addressOffset=offset.copy(start);bind.addressOffset.z-=t;positionAvatar();updateClub();
+   return headSphereClearance(bind,ball,ballRadius);
+  };
+  if(headSphereClearance(bind,ball,ballRadius)<0){
+   let lo=0,hi=.005;
+   const span=bind.gripEnd.distanceTo(bind.shaftRoot);
+   while(at(hi)<0 && hi<span)hi=Math.min(span,hi*2);
+   if(at(hi)>=0){
+    for(let i=0;i<10;i++){const m=(lo+hi)*.5;if(at(m)<0)lo=m;else hi=m;}
+    at(hi);
+   }else at(0);
+  }
  }
- fittingImpact=false;
- fit.stance=stanceLocal;fit.rotation=clubBinding.contactRotation;
- if(fit.done && phase==='swing'){
-  swingFit=null;
-  swingBlend={initial:fit.initial,start:Math.min(liveTime,.55*impactTime)};
- }else{
-  stanceLocal=fit.initial;clubBinding.contactRotation=liveRotation;
- }
- // Present only the live pose while the solver samples the same clip privately.
- action.time=phase!=='swing'?liveTime:Math.min(liveTime,fit.done?impactTime:.42);
- mixer.update(0);positionAvatar();updateClub();
-}
-function* fitSwing(a){
- clubBinding.puttPosture=null;
- const ball=players[active],forward=new T.Vector3(Math.sin(shotAim),0,Math.cos(shotAim)),target=contactTarget(ball,shotAim);let best=Infinity,bestGap=null,bestFace=null,prev=null;
- const sample=t=>{a.time=t;mixer.update(0);positionAvatar();updateClub();return clubBinding.model.localToWorld(clubBinding.face.clone());};const limit=Math.min(a.getClip().duration,2.5);
- const reach=Math.max(.45,Math.min(.85,clubBinding.face.distanceTo(clubBinding.gripEnd)*.78));
- const scorePose=(t,interval)=>{
-  const face=sample(t),delta=target.clone().sub(face);
-  const velocity=prev?face.clone().sub(prev).multiplyScalar(1/interval):new T.Vector3();
-  prev=face.clone();
-  const horizontal=Math.hypot(delta.x,delta.z);
-  const support=ground(avatar.position.x+delta.x,avatar.position.z+delta.z);
-  const oldSupport=ground(avatar.position.x,avatar.position.z);
-  const heightChange=Number.isFinite(support-oldSupport)?support-oldSupport:0;
-  // Feet stay supported. Only horizontal correction is available for alignment.
-  const miss=horizontal<=reach?Math.abs(delta.y-heightChange)+.008*horizontal:delta.length();
-  // Favour the native contact interval where both authored grip markers can
-  // occupy the physical handle. A released off-hand contributes no constraint.
-  const gripMiss=clubBinding.rightGrip?Math.max(0,clubBinding.lastGripError-.025):0;
-  const score=miss+gripMiss+(velocity.dot(forward)<0?.65:0)+(velocity.length()<(shotClub==='putter'?.25:2)?.35:0);
-  if(t>.43 && score<best){best=score;impactTime=t;bestGap=delta.length();bestFace=face.clone();}
+ bind.planted={x:avatar.position.x,y:avatar.position.y,z:avatar.position.z,aim,orientation:avatar.quaternion.clone()};
+ bind.swingSpine=clubRig(avatar).spine;
+ const prepared=playClip(family+'_swing_all',false,true);
+ if(!prepared)return;
+ const target=contactTarget(ball,aim),forward=new T.Vector3(Math.sin(aim),0,Math.cos(aim));
+ const step=.08;
+ const groundNormal=new T.Vector3(ground(ball.x-step,ball.z)-ground(ball.x+step,ball.z),2*step,
+  ground(ball.x,ball.z-step)-ground(ball.x,ball.z+step)).normalize();
+ if(!Number.isFinite(groundNormal.y))groundNormal.copy(worldUp);
+ bind.supportFrame={checkedAim:aim,lastAim:aim,changedAt:0,target:avatar.worldToLocal(target.clone()),
+  groundNormal,normal:groundNormal.clone().applyQuaternion(avatar.quaternion.clone().invert())};
+ const lever=new T.Vector3(),wanted=new T.Vector3(),face=new T.Vector3(),pivot=new T.Vector3();
+ const end=Math.min(2.5,prepared.getClip().duration),limit=.34;
+ const strikePoint=bind.driverGrips?clubHeadSurface(bind).point.clone().addScaledVector(bind.normal,ballRadius):bind.face;
+ if(bind.driverGrips)target.set(ball.x,ball.y,ball.z);
+ let bestTime=Math.min(1.15,end),best=Infinity;
+ const sampleClip=t=>{prepared.time=t;mixer.update(0);};
+ if(bind.driverGrips)bind.fitMarkers=driverStrikeMarkers(bind,avatar,prepared.getClip(),sampleClip);
+ const sample=t=>{
+  if(!bind.fitMarkers)sampleClip(t);
+  const planted=bind.planted;
+  avatar.position.set(planted.x,planted.y,planted.z);avatar.quaternion.copy(planted.orientation);
+  bind.fitMarkers?.setTime(t);
+  updateClub();
+  return bind.model.localToWorld(face.copy(strikePoint));
  };
- for(let t=.25;t<=limit;t+=1/30){scorePose(t,1/30);yield;}
- const coarseImpact=impactTime;prev=null;for(let t=Math.max(.25,coarseImpact-.05);t<=Math.min(limit,coarseImpact+.05);t+=1/120){scorePose(t,1/120);yield;}
- let correctedGap=bestGap,correction=0;
- if(bestFace){
-  // Check the actual grounded pose after translating the stance on this lie.
-  // A change in support or slope can move the club vertically as well.
-  const initial=stanceLocal?.clone()||new T.Vector3(),up=new T.Vector3(0,1,0);
-  sample(impactTime);const coarseGrip=clubBinding.lastGripError;
-  let bestStance=initial,selected=impactTime;
-  for(let i=-10;i<=10;i++){
-   yield;
-   const t=impactTime+i/400;
-   if(t<=0 || t>=limit)continue;
-   stanceLocal=initial;
-   const offset=target.clone().sub(sample(t));offset.y=0;
-   if(offset.length()>reach)continue;
-   stanceLocal=initial.clone().add(offset.clone().applyAxisAngle(up,-aim));
-   const gap=sample(t).distanceTo(target);
-   if(gap<correctedGap && (!clubBinding.rightGrip || clubBinding.lastGripError<=Math.max(.025,coarseGrip))){
-    correctedGap=gap;correction=offset.length();bestStance=stanceLocal;selected=t;
+ function poseCost(t,previous,interval){
+  const current=sample(t),speed=current.clone().sub(previous).multiplyScalar(1/interval);
+  if(speed.dot(forward)<=0 || speed.length()<(family==='putter'?.18:1.5))return;
+  let residual=current.distanceTo(target),angle=0;
+  if(bind.swingSpine){
+   bind.swingSpine.getWorldPosition(pivot);lever.copy(current).sub(pivot);wanted.copy(target).sub(pivot);
+   angle=lever.angleTo(wanted);
+   const excess=Math.max(0,angle-limit);
+   residual=Math.hypot(lever.length()-wanted.length(),lever.length()*Math.sin(excess));
+  }
+  const score=residual+angle*.045+Math.max(0,bind.lastGripError-.025);
+  if(score<best){best=score;bestTime=t;}
+ }
+ try{
+  fittingImpact=true;
+  function scan(from,to,step){
+   const previous=sample(Math.max(0,from-step)).clone();
+   for(let t=from;t<=to+1e-8;t+=step){
+    poseCost(t,previous,step);previous.copy(face);
    }
   }
-  impactTime=selected;stanceLocal=bestStance;
-  sample(impactTime);
-  if(correctedGap>.012){
-   const oldGrip=clubBinding.lastGripError;
-   clubBinding.contactRotation=contactRotation(clubBinding,target,shotClub==='putter'?.25:.32);
-   const delta=target.clone().sub(sample(impactTime));delta.y=0;
-   const adjusted=bestStance.clone().add(delta.applyAxisAngle(up,-aim));
-   stanceLocal=adjusted;
-   const miss=sample(impactTime).distanceTo(target);
-   if(miss<correctedGap && clubBinding.lastGripError<=Math.max(.025,oldGrip+.001) && adjusted.distanceTo(initial)<=reach){
-    correctedGap=miss;correction=adjusted.distanceTo(initial);
-   }else{clubBinding.contactRotation=null;stanceLocal=bestStance;sample(impactTime);}
+  scan(.44,end,1/30);
+  scan(Math.max(.40,bestTime-.05),Math.min(end,bestTime+.05),1/240);
+  const initial=sample(bestTime).distanceTo(target);
+  let miss=initial;
+  if(bind.swingSpine && miss>.004){
+   bind.swingSpine.getWorldPosition(pivot);lever.copy(face).sub(pivot);wanted.copy(target).sub(pivot);
+   const axis=lever.clone().cross(wanted);
+   if(axis.lengthSq()>1e-10){
+    bind.strikeBend={axis:axis.normalize().applyAxisAngle(worldUp,-aim),angle:Math.min(limit,lever.angleTo(wanted))};
+    miss=sample(bestTime).distanceTo(target);
+    if(miss>initial){bind.strikeBend=null;miss=sample(bestTime).distanceTo(target);}
+   }
   }
-  if(clubBinding.puttSpine && correctedGap>.035 && !specialArmed){
-   // The failing putts have an elevated face after the grounded stance fit.
-   // Moving the whole club independently of the hands would change the grasp.
-   const bind=clubBinding,baseStance=stanceLocal.clone(),face=sample(impactTime);
-   const hinge=bind.puttSpine.getWorldPosition(new T.Vector3()),lever=face.clone().sub(hinge);
-   const horizontal=Math.hypot(lever.x,lever.z);
-   if(horizontal>.02){
-    const axis=new T.Vector3(lever.z,0,-lever.x).normalize();
-    let angle=0,chosen=null,chosenStance=baseStance;
-    for(let k=0;k<5;k++){
-     yield;
-     const point=sample(impactTime);
-     const limit=['koopa_jr','udon'].includes(roundPlayers[active])?.20:.32;
-     angle=T.MathUtils.clamp(angle+(point.y-target.y)/horizontal,-limit,limit);
-     bind.puttPosture={axis,angle};
-     const delta=target.clone().sub(sample(impactTime));delta.y=0;
-     stanceLocal=stanceLocal.clone().add(delta.applyAxisAngle(up,-shotAim));
-     const miss=sample(impactTime).distanceTo(target);
-     if(miss<correctedGap && stanceLocal.distanceTo(initial)<=reach){
-      correctedGap=miss;chosen=bind.puttPosture;chosenStance=stanceLocal.clone();
+  if(miss>.006 && bind.fixedAnchor){
+   const gripLimit=Math.max(.025,bind.lastGripError+.001);
+   bind.model.localToWorld(pivot.copy(bind.fixedAnchor));
+   const inv=bind.model.quaternion.clone().invert();
+   lever.copy(face).sub(pivot).applyQuaternion(inv).normalize();
+   wanted.copy(target).sub(pivot).applyQuaternion(inv).normalize();
+   const turn=new T.Quaternion().setFromUnitVectors(lever,wanted);
+   const angle=turn.angleTo(new T.Quaternion());
+   if(angle>.24)turn.slerp(new T.Quaternion(),1-.24/angle);
+   bind.strikeRotation=turn;
+   const corrected=sample(bestTime).distanceTo(target);
+   if(corrected<miss && bind.lastGripError<=gripLimit)miss=corrected;
+   else {bind.strikeRotation=null;sample(bestTime);}
+  }
+  if(miss>.012 && bind.swingSpine && bind.fixedAnchor){
+   // With both shoes planted, reaching a low bunker ball takes two rotations.
+   // The grip-to-face link changes reach; the upper-body link sets direction.
+   let chosenBend=bind.strikeBend,chosenWrist=bind.strikeRotation,chosenTime=bestTime;
+   const gripLimit=Math.max(.025,bind.lastGripError+.001),centreTime=bestTime;
+   const grip=new T.Vector3(),arm=new T.Vector3(),shaft=new T.Vector3(),axis=new T.Vector3();
+   for(const dt of [0,-1/180,1/180,-1/90,1/90]){
+    const t=T.MathUtils.clamp(centreTime+dt,0,end);
+    bind.strikeBend=null;bind.strikeRotation=null;sample(t);
+    bind.swingSpine.getWorldPosition(pivot);bind.model.localToWorld(grip.copy(bind.fixedAnchor));
+    arm.copy(grip).sub(pivot);shaft.copy(face).sub(grip);axis.crossVectors(arm,shaft);
+    if(axis.lengthSq()<1e-10)continue;
+    const cosine=(target.distanceToSquared(pivot)-arm.lengthSq()-shaft.lengthSq())/(2*arm.length()*shaft.length());
+    // A free wrist can fold farther while its single hand stays on the grip.
+    const wristLimit=bind.primaryOnly ? .36 : .22;
+    const wrist=T.MathUtils.clamp(Math.acos(T.MathUtils.clamp(cosine,-1,1))-arm.angleTo(shaft),-wristLimit,wristLimit);
+    axis.normalize().applyQuaternion(bind.model.quaternion.clone().invert());
+    bind.strikeRotation=new T.Quaternion().setFromAxisAngle(axis,wrist);
+    sample(t);lever.copy(face).sub(pivot);wanted.copy(target).sub(pivot);axis.crossVectors(lever,wanted);
+    if(axis.lengthSq()>1e-10)bind.strikeBend={axis:axis.clone().normalize().applyAxisAngle(worldUp,-aim),angle:Math.min(limit,lever.angleTo(wanted))};
+    const gap=sample(t).distanceTo(target);
+    if(gap<miss && bind.lastGripError<=gripLimit){
+     miss=gap;chosenBend=bind.strikeBend;chosenWrist=bind.strikeRotation;chosenTime=t;
+    }
+    if(miss<.002)break;
+   }
+   bestTime=chosenTime;bind.strikeBend=chosenBend;bind.strikeRotation=chosenWrist;sample(bestTime);
+  }
+  if(bind.driverGrips && bind.swingSpine){
+   const centre=bestTime,gripPoint=new T.Vector3(),arm=new T.Vector3(),shaft=new T.Vector3(),axis=new T.Vector3();
+   const forward=new T.Vector3(Math.sin(aim),0,Math.cos(aim));
+   let chosenBend=bind.strikeBend,chosenWrist=bind.strikeRotation,score=Infinity,chosenPoint=strikePoint.clone();
+   const wristLimit=.22;
+   const visited=new Set();
+   for(const step of [4,2,1]){
+    const around=step===4?centre:bestTime;
+    const offsets=step===4?[0,4,-4,8,-8,12,-12]:[-step,step];
+    for(const offset of offsets){
+    const t=around+offset/480,index=Math.round((t-centre)*480);
+    if(t<=.4 || t>end || visited.has(index))continue;
+     visited.add(index);
+     bind.strikeBend=null;bind.strikeRotation=null;sample(t);
+     const pose=bind.model.matrixWorld.clone(),inverse=bind.model.quaternion.clone().invert();
+     bind.swingSpine.getWorldPosition(pivot);bind.model.localToWorld(gripPoint.copy(bind.fixedAnchor));
+     arm.subVectors(gripPoint,pivot);
+     let surface=clubHeadSurface(bind).point,normal=bind.normal;
+     for(let pass=0;pass<3;pass++){
+      strikePoint.copy(surface).addScaledVector(normal,ballRadius);
+      face.copy(strikePoint).applyMatrix4(pose);
+      shaft.subVectors(face,gripPoint);axis.crossVectors(arm,shaft);
+      if(axis.lengthSq()<1e-10)break;
+      const cosine=(target.distanceToSquared(pivot)-arm.lengthSq()-shaft.lengthSq())/(2*arm.length()*shaft.length());
+      const wrist=T.MathUtils.clamp(Math.acos(T.MathUtils.clamp(cosine,-1,1))-arm.angleTo(shaft),-wristLimit,wristLimit);
+      axis.normalize().applyQuaternion(inverse);
+      const turn=new T.Quaternion().setFromAxisAngle(axis,wrist);
+      // Applying the wrist twist to this one point gives the same lever as
+      // redrawing the entire club about its fixed native grip anchor.
+      face.copy(strikePoint).sub(bind.fixedAnchor).applyQuaternion(turn).add(bind.fixedAnchor).applyMatrix4(pose);
+      lever.subVectors(face,pivot);wanted.subVectors(target,pivot);axis.crossVectors(lever,wanted);
+      const bend=Math.min(limit,lever.angleTo(wanted));
+      bind.strikeRotation=turn;
+      bind.strikeBend=axis.lengthSq()>1e-10?{axis:axis.normalize().clone().applyAxisAngle(worldUp,-aim),angle:bend}:null;
+      const residual=sample(t).distanceTo(target);
+      const gap=headSphereClearance(bind,ball,ballRadius),front=closestFacePoint(bind,ball);
+      const gripError=bind.lastGripError,sole=clubSoleClearance(bind.model,ball,ground);
+      surface=front.point;normal=front.normal;
+      const facing=normal.clone().transformDirection(bind.model.matrixWorld).dot(forward);
+      let adj=4*Math.abs(gap)+3*Math.max(0,front.distance-ballRadius-gap)+3*Math.max(0,gripError-.025)
+       +1.5*Math.max(0,-sole)+.05*(1-facing)+.005*(Math.abs(wrist)+Math.abs(bend));
+      if(adj>=score)continue;
+      sample(t-1/720);const prior=headSphereClearance(bind,ball,ballRadius);
+      sample(t+1/720);const next=headSphereClearance(bind,ball,ballRadius);
+      adj+=3*(Math.max(0,-prior)+Math.max(0,next));
+      if(adj<score){
+       score=adj;bestTime=t;miss=residual;chosenBend=bind.strikeBend;chosenWrist=bind.strikeRotation;
+       chosenPoint=strikePoint.clone();
+      }
      }
     }
-    bind.puttPosture=chosen;stanceLocal=chosenStance;sample(impactTime);
    }
+   strikePoint.copy(chosenPoint);bind.strikeBend=chosenBend;bind.strikeRotation=chosenWrist;
+   // Respect the finite moving face. A curved head can graze and leave the
+   // stationary ball between adjacent native frames.
+   const at=t=>{sample(t);return headSphereClearance(bind,ball,ballRadius);};
+   const scanStart=Math.max(0,bestTime-1/60),scanEnd=Math.min(end,bestTime+1/240),interval=1/1440;
+   let last=scanStart,prior=at(last);
+   for(let t=scanStart+interval;t<=scanEnd+1e-9;t+=interval){
+    const gap=at(t);
+    if(prior>=0 && gap<=0){
+     let lo=last,hi=t;
+     for(let j=0;j<10;j++){const middle=(lo+hi)*.5;if(at(middle)>0)lo=middle;else hi=middle;}
+     bestTime=hi;break;
+    }
+    last=t;prior=gap;
+   }
+   sample(bestTime);miss=Math.abs(headSphereClearance(bind,ball,ballRadius));
   }
+  bind.strike={impactTime:bestTime,estimatedFaceMiss:miss,beforeStanceCorrection:initial,
+   horizontalCorrection:0,provisional:true,footSupport:avatar.userData.support,headProxyError:bind.lastHeadError};
+ }finally{
+  if(bind.fitMarkers){bind.fitMarkers.restore();delete bind.fitMarkers;}
+  fittingImpact=false;
+  releaseAddressPosture();
+  action=playClip(held.getClip().name,!heldPaused);action.time=heldTime;action.paused=heldPaused;
+  mixer.update(0);positionAvatar();updateClub();
  }
- const seconds=driveSwingSeconds();
- if(seconds)a.timeScale=(impactTime-1/60)/seconds;
- shotTelemetry={impactTime,estimatedFaceMiss:correctedGap,beforeStanceCorrection:bestGap,horizontalCorrection:correction,provisional:true,footSupport:avatar.userData.support,headProxyError:clubBinding.lastHeadError};
 }
-let spinLock=null,queuedFruitSpread=null;
+let spinLock=null,replayInput=false,queuedFruitSpread=null;
+const spinLabels={'0':'Standard Spin','1':'Topspin','-1':'Backspin','-2':'Super Backspin'};
+const spinTapMs=270;
 function lockButton(back=false){
  if(!roomOwnsInput())return;
+ if(setup.cpuSeats?.[active])return;
  if(planning){setPlanning(false);view(true);return;}
  if(phase==='shape'){
-  if(spinLock && spinLock.back===back && performance.now()-meterStart<=270){
-   spin=back?-2:1;$('spin').value=String(spin);spinLock=null;shotCue(back?'backspin':'topspin');
+  if(!replayInput && spinLock && spinLock.back===back && performance.now()-meterStart<=spinTapMs){
+   spin=back?-2:1;$('spin').value=String(spin);shotCue(back?'backspin':'topspin');
   }
-  return;
+  spinLock=null;return;
  }
  if(phase==='meter' && !loadBusy){
-  spinLock={back};
-  if(back && shotClub!=='putter')$('spin').value='-1';
+  if(!replayInput && shotClub!=='putter'){
+   // One A accepts the chosen spin. The native AA, B and BB gestures still
+   // override it inside the original power-lock window.
+   spinLock={back};
+   const selected=back?-1:specialArmed?0:spin;
+   $('spin').value=String(selected);
+   if(selected)shotCue(selected>0?'topspin':'backspin');
+  }
  }else if(back)return;
  shoot();
 }
-function shoot(){if(!clubBinding)return;if(loadBusy||!players.length||!$('panel').hidden)return;if(phase==='ready'){if(planning){setPlanning(false);view(true);return;}ratedShot=!queuedReplay || !!queuedReplay.rated;ratingVersion=queuedReplay?queuedReplay.ratingVersion??1:currentRatings;spinLock=null;captureBoundary();eventSound('gauge');phase='meter';$('club').disabled=true;shotClub=$('club').value;shotPuttRange=shotClub==='putter'?(queuedReplay?queuedReplay.puttRange??null:greenRange):null;
- const puttVersion=online.id?boundaryState.assetVersion:queuedReplay?queuedReplay.assetVersion:assetVersion;
- shortGreenPutt=shotPuttRange===10 && puttVersion===assetVersion && lieCode(surface(players[active].x,players[active].z))===1 && !['rainy','snow'].includes(loadedConfig?.courseConditions);
- shotAim=aim;if(!specialArmed && action?.paused && clubBinding)prepareSwingFit(action);meterStart=performance.now();$('shot').textContent='Lock power';}else if(phase==='meter'){const fraction=Number($('power').value);shotPower=Math.max(.02,shotClub==='putter'?puttPower(fraction,greenRange):fraction);shotAim=aim;shape=loft=0;spin=Number($('spin').value);
+function shoot(){
+ if(!clubBinding||loadBusy||!players.length||(!$('panel').hidden&&!roomPlayback))return;
+ if(setup.cpuSeats?.[active]&&!cpuDriving&&!queuedReplay)return;if(phase==='ready'){if(planning){setPlanning(false);view(true);return;}refreshAddressAim(true);ratedShot=!queuedReplay || !!queuedReplay.rated;ratingVersion=queuedReplay?queuedReplay.ratingVersion??1:online.id&&online.state?.round?roundRatings(online.state.round):currentRatings;replayInput=!!queuedReplay;spinLock=null;captureBoundary();eventSound('gauge');phase='meter';$('club').disabled=true;shotClub=$('club').value;shotPuttRange=shotClub==='putter'?(queuedReplay?queuedReplay.puttRange??null:greenRange):null;
+ shotVersion=online.id?boundaryState.assetVersion:queuedReplay?queuedReplay.assetVersion:assetVersion;
+ if(!queuedReplay&&(shotClub==='putter'||specialArmed)){spin=0;$('spin').value='0';}
+ if(queuedReplay)halfShot=queuedReplay.halfShot===true;
+ standardGolfer=usesWedgeRange(shotVersion)?roundPlayers[active]:null;
+ if(!online.id && queuedReplay)boundaryState.assetVersion=shotVersion??greenVersion;
+ dryGreen=!['rainy','snow'].includes(loadedConfig?.courseConditions);
+ shortGreenPutt=shotPuttRange===10 && (usesWedgeRange(shotVersion)||shotVersion===greenVersion) && lieCode(surface(players[active].x,players[active].z))===1 && dryGreen;
+ shotAim=aim;meterStart=performance.now();$('shot').textContent='Lock power';}else if(phase==='meter'){const fraction=Number($('power').value);shotPower=Math.max(.02,shotClub==='putter'?puttPower(fraction,greenRange):fraction);shotAim=aim;shape=loft=0;spin=Number($('spin').value);
  sections=shotClub==='putter'||specialArmed?null:Array.from({length:shapeSections(roundPlayers[active],shotPower,ratingVersion)},()=>[0,0]);
- if(queuedReplay){sections=queuedReplay.sections?.map(v=>[...v])??null;shotPower=queuedReplay.power;shape=queuedReplay.shape;loft=queuedReplay.loft??0;spin=queuedReplay.spin;queuedReplay=null;}$('spin').disabled=true;$('wind').disabled=true;phase='shape';meterStart=performance.now();$('shot').textContent='Shaping…';$('shot').disabled=true;if($('club').value==='putter')beginSwing();}}
-$('club').onchange=async()=>{if(phase==='ready'&&!loadBusy){specialArmed=null;specialGroundY=null;eventSound('clubchange');loadBusy=true;$('club').disabled=true;$('shot').disabled=true;stanceLocal=null;holdAddress();positionAvatar();try{await loadClub();}finally{loadBusy=false;$('club').disabled=phase!=='ready';$('shot').disabled=phase!=='ready'||!clubBinding;}refreshPuttGrid();view(false);}};
-$('shot').onclick=()=>lockButton();$('left').onclick=()=>{if(phase==='ready'&&!loadBusy)aim-=.035;else if(phase==='shape')steerShot(-1,0);view(false);};$('right').onclick=()=>{if(phase==='ready'&&!loadBusy)aim+=.035;else if(phase==='shape')steerShot(1,0);view(false);};$('next').onclick=()=>{const i=playingHole;if(i<17){$('scenes').value=roundCourse;$('hole').value=i+1;load();}};addEventListener('keydown',e=>{if(production && shell.state!=='play')return;if(e.key==='Escape'){toggleMenu();return;}if(!roomOwnsInput())return;if(e.target.matches('select,input')&&!['Space','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.code))return;if(!$('panel').hidden)return;if(phase==='shape' && sections && e.code.startsWith('Arrow')){e.preventDefault();shapeKeyboard.add(e.code);steerShot(e.code==='ArrowRight'?1:e.code==='ArrowLeft'?-1:0,e.code==='ArrowUp'?1:e.code==='ArrowDown'?-1:0);return;}
-if(e.code==='KeyL' && !e.repeat){readySpecial();return;}
-if(e.code==='KeyR' && !e.repeat)togglePlan();
-if(e.code==='KeyF' && !e.repeat)togglePlan('finder');
-if(planning && ['ArrowUp','ArrowDown'].includes(e.code)){e.preventDefault();(planning==='finder'?tiltFinder:zoomPlan)(e.code==='ArrowUp'?1:-1);return;}
-if(e.code==='KeyQ')cycleClub(-1);if(e.code==='KeyE')cycleClub(1);if(e.code==='KeyX')cycleSpin();if(e.code==='KeyV')$('gridToggle').click();if(['Space','KeyB'].includes(e.code)){e.preventDefault();if(e.code==='Space')keyForward=true;if(!e.repeat)lockButton(e.code==='KeyB');}if(e.key==='ArrowLeft'){e.preventDefault();$('left').click();}if(e.key==='ArrowRight'){e.preventDefault();$('right').click();}});
+ if(queuedReplay){sections=queuedReplay.sections?.map(v=>[...v])??sections;shotPower=queuedReplay.power;shape=queuedReplay.shape;loft=queuedReplay.loft??0;spin=queuedReplay.spin;queuedReplay=null;}$('spin').disabled=true;$('wind').disabled=true;phase='shape';meterStart=performance.now();$('shot').textContent='Shaping…';$('shot').disabled=true;if($('club').value==='putter')beginSwing();}}
+$('club').onchange=async()=>{if(phase==='ready'&&!loadBusy){if(setup.cpuSeats?.[active]&&!cpuDriving&&!queuedReplay){$('club').value=cpuClubLock||$('club').value;updateClub();return;}halfShot=false;specialArmed=null;specialGroundY=null;eventSound('clubchange');loadBusy=true;$('club').disabled=true;$('shot').disabled=true;stanceLocal=null;holdAddress();positionAvatar();try{await loadClub();}finally{loadBusy=false;$('club').disabled=phase!=='ready';$('shot').disabled=phase!=='ready'||!clubBinding;}refreshPuttGrid();view(false);}};
+$('shot').onclick=()=>lockButton();$('left').onclick=()=>{if(setup.cpuSeats?.[active])return;if(phase==='ready'&&!loadBusy)aim+=.035;else if(phase==='shape')steerShot(-1,0);view(false);};$('right').onclick=()=>{if(setup.cpuSeats?.[active])return;if(phase==='ready'&&!loadBusy)aim-=.035;else if(phase==='shape')steerShot(1,0);view(false);};$('next').onclick=()=>{const i=playingHole;if(i<17){$('scenes').value=roundCourse;$('hole').value=i+1;load();}};let keyboardClubAt=0;
+addEventListener('keydown',e=>{
+ if(production && shell.state!=='play')return;
+ if(['Escape','Equal','NumpadAdd'].includes(e.code)){e.preventDefault();if(!e.repeat)toggleMenu();return;}
+ if(['Minus','NumpadSubtract'].includes(e.code)){e.preventDefault();if(!e.repeat)showClubInfo();return;}
+ if(setup.cpuSeats?.[active]&&phase!=='complete')return;
+ if(!roomOwnsInput())return;
+ if(e.target.matches('select,input')&&!['Space','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.code))return;
+ if(!$('panel').hidden)return;
+ const keys=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyA','KeyD','KeyW','KeyS','KeyI','KeyJ','KeyK','KeyL'];
+ if((phase==='meter'||phase==='shape')&&keys.includes(e.code)){
+  e.preventDefault();shapeKeyboard.add(e.code);sampleKeyboardShape();return;
+ }
+ if(planning&&['ArrowUp','ArrowDown','KeyW','KeyS','KeyI','KeyK'].includes(e.code)){
+  e.preventDefault();(planning==='finder'?tiltFinder:zoomPlan)(['ArrowUp','KeyW','KeyI'].includes(e.code)?1:-1);return;
+ }
+ if(planning==='finder'&&['KeyJ','KeyL'].includes(e.code)){
+  e.preventDefault();panFinder(e.code==='KeyJ'?-1:1);view(true);return;
+ }
+ if(['KeyQ','KeyO'].includes(e.code)&&!e.repeat){if(planning)(planning==='finder'?tiltFinder:zoomPlan)(e.code==='KeyQ'?-1:1);return;}
+ if(['KeyE'].includes(e.code)&&!e.repeat){readySpecial();return;}
+ if(['KeyU','KeyR'].includes(e.code)&&!e.repeat){rangeFinderAction();return;}
+ if(e.code==='KeyC'&&!e.repeat){togglePlan();return;}
+ if(e.code==='KeyV'&&!e.repeat){cycleShotType();return;}
+ if(e.code==='KeyG'&&!e.repeat){$('gridToggle').click();return;}
+ if(['Space','KeyZ'].includes(e.code)){e.preventDefault();if(e.code==='Space'&&phase==='moving')keyForward=true;if(!e.repeat)lockButton(false);return;}
+ if(['KeyX','KeyB'].includes(e.code)){e.preventDefault();keyForward=true;if(!e.repeat)lockButton(true);return;}
+ if(['ArrowUp','ArrowDown','KeyW','KeyS'].includes(e.code)&&phase==='ready'&&!e.repeat&&performance.now()>=keyboardClubAt){cycleClub(['ArrowUp','KeyW'].includes(e.code)?-1:1);keyboardClubAt=performance.now()+220;return;}
+ if(['ArrowLeft','KeyA'].includes(e.code)){e.preventDefault();$('left').click();return;}
+ if(['ArrowRight','KeyD'].includes(e.code)){e.preventDefault();$('right').click();}
+});
 function scoreName(delta){return delta<-2?'Albatross':delta===-2?'Eagle':delta===-1?'Birdie':delta===0?'Par':delta===1?'Bogey':delta===2?'Double bogey':'+'+delta;}
+function strokeWinner(){
+ const low=Math.min(...round),winners=round.map((score,index)=>score===low?index:-1).filter(index=>index>=0);
+ return winners.length===1?'Player '+(winners[0]+1)+' wins':'Tie';
+}
+function roundSummary(){
+ if(roundMode==='match')return 'Round complete · '+matchStanding(roundScores,lastHole(),lastHole()).label;
+ return 'Round complete · '+round.join(' / ')+' · '+strokeWinner();
+}
 function refreshScorecard(){const el=$('scoretable');el.replaceChildren();if(!terrain)return;const table=document.createElement('table');const add=(arr,header=false)=>{const row=table.insertRow();for(const value of arr){const c=document.createElement(header?'th':'td');c.textContent=value;row.append(c);}};add(['Hole','Par',...roundPlayers.map((_,i)=>'P'+(i+1))],true);for(let i=0;i<18;i++){const result=roundScores.get(i);add([i+1,terrain.c.pars[i],...roundPlayers.map((_,seat)=>result?.[seat]??'–')]);}add(['Total','',...round]);el.append(table);
  if(roundMode==='match'){
  const match=matchStanding(roundScores,playingHole);
@@ -2035,11 +2588,15 @@ function refreshScorecard(){const el=$('scoretable');el.replaceChildren();if(!te
  line.textContent=match.label;
  el.prepend(line);
  }}
-function toggleMenu(){
+function toggleMenu(player=active){
  if(!players.length)return;
  if($('panel').hidden){
-  pausedAt=performance.now();refreshScorecard();$('panel').hidden=false;
-  if(production)shell.pause(active);else $('resume').focus();
+  if(cpuPlanning){cpuPlanningToken++;cpuPlanning=false;cpuPlanningKey='';}
+  // The online menu can pause a local input meter until its owner returns.
+  // Accepted shots continue settling for everyone while this menu is open.
+  pausedAt=!online.id||phase==='meter'||phase==='shape'?performance.now():null;
+  refreshScorecard();$('panel').hidden=false;
+  if(production)shell.pause(online.id?0:Number.isInteger(player)?player:active);else $('resume').focus();
  }else{
   if(pausedAt!==null){
    const elapsed=performance.now()-pausedAt;
@@ -2050,73 +2607,219 @@ function toggleMenu(){
  }
 }
 
-setupClubList();for(const button of $('clubList').children){button.dataset.range=formatDistance(clubRange[button.dataset.club]||0);const img=new Image();img.alt='';img.hidden=true;button.prepend(img);bindClubIcon(button.dataset.club,img,url,assetBindings);}$('planToggle').onclick=()=>togglePlan();$('finderToggle').onclick=()=>togglePlan('finder');$('gridToggle').onclick=()=>{if(phase!=='ready'||loadBusy)return;if($('club').value==='putter')puttGridHidden=!puttGridHidden;else gridManual=!gridManual;refreshPuttGrid();};$('spinToggle').onclick=()=>cycleSpin();$('menu').onclick=toggleMenu;$('resume').onclick=toggleMenu;$('fullscreen').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen().catch(console.warn);};
-function cycleClub(d){if(phase!=='ready'||loadBusy)return;const e=$('club');e.selectedIndex=(e.selectedIndex+d+e.options.length)%e.options.length;e.dispatchEvent(new Event('change'));}
-function cycleSpin(){if(phase!=='ready'||loadBusy)return;
- if($('club').value==='putter'){greenRange=nextPuttRange(greenRange);puttGridHidden=false;refreshPuttGrid();updateHUD();view(false);return;}
- const e=$('spin');e.selectedIndex=(e.selectedIndex+1)%e.options.length;}
-const pollPad=controllerInput();
+showClubBag(assetVersion);$('planToggle').onclick=()=>togglePlan();$('finderToggle').onclick=()=>togglePlan('finder');$('gridToggle').onclick=()=>{if(setup.cpuSeats?.[active])return;if(phase!=='ready'||loadBusy)return;if($('club').value==='putter')puttGridHidden=!puttGridHidden;else gridManual=!gridManual;refreshPuttGrid();};$('spinToggle').onclick=()=>cycleShotType();$('menu').onclick=toggleMenu;$('resume').onclick=toggleMenu;$('fullscreen').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen().catch(console.warn);};
+function cycleClub(d){if(setup.cpuSeats?.[active])return;if(phase!=='ready'||loadBusy)return;const e=$('club');e.selectedIndex=(e.selectedIndex+d+e.options.length)%e.options.length;e.dispatchEvent(new Event('change'));}
+function canCycleSpin(club){
+ return !loadBusy&&!planning&&!specialArmed&&club!=='putter'&&$('panel').hidden&&(!production||shell.state==='play')&&
+  !setup.cpuSeats?.[active]&&roomOwnsInput()&&
+  !playback&&!queuedReplay&&!roomPlayback&&!cpuDriving&&
+  (phase==='meter'&&!replayInput||phase==='ready'&&!hasClubInfo(club));
+}
+function cycleShotType(){
+ if(loadBusy||specialArmed||setup.cpuSeats?.[active]||!roomOwnsInput()||playback||queuedReplay||roomPlayback||cpuDriving)return;
+ const club=$('club').value;
+ if(phase==='ready'&&hasClubInfo(club)){
+  if(production&&shell.state!=='play'&&shell.state!=='clubInfo')return;
+  if(club==='putter'){greenRange=nextPuttRange(greenRange);puttGridHidden=false;refreshPuttGrid();}
+  else halfShot=!halfShot;
+  updateHUD();view(false);return;
+ }
+ // Browser shortcut. The original uses Y for putter range and wedge Half
+ // Shot at address. Its four spin modes retain their A/AA/B/BB power locks.
+ if(canCycleSpin(club)){
+  const select=$('spin');select.selectedIndex=(select.selectedIndex+1)%select.options.length;
+  spin=Number(select.value);updateHUD();
+ }
+}
+$('clubInfoToggle').onclick=showClubInfo;
+$('shotTypeAction').onclick=()=>{if(roomOwnsInput())cycleShotType();};
+$('shotTopView').onclick=()=>{if(roomOwnsInput())togglePlan();};
+let draggedShotPrompt=false;
+$('shotModeAction').onclick=()=>{if(draggedShotPrompt){draggedShotPrompt=false;return;}if(phase==='ready'||phase==='meter'||phase==='shape')lockButton();};
+$('shotBackAction').onclick=()=>lockButton(true);
+$('shotModeAction').onpointerdown=e=>{
+ draggedShotPrompt=false;
+ if(phase==='moving'&&!setup.cpuSeats?.[active]&&roomOwnsInput()){
+  e.currentTarget.setPointerCapture(e.pointerId);touchForward=true;
+ }
+};
+$('shotModeAction').onlostpointercapture=()=>{touchForward=false;};
+// Drag the course itself to turn in screen space. The visible native club
+// rail and A/B/shot-type prompts retain their normal actions on touch.
+let touchAim=null,courseMapHold=0;
+function clearAimTouch(){
+ clearTimeout(courseMapHold);touchAim=null;
+}
+document.body.addEventListener('pointerdown',event=>{
+ if(event.pointerType==='mouse'||!event.isPrimary||!production||shell.state!=='play')return;
+ document.body.classList.add('touchPlay');
+ if(!roomOwnsInput()||phase!=='ready'||loadBusy||setup.cpuSeats?.[active]||!$('panel').hidden)return;
+ const element=event.target;
+ if(element.closest('button,select,input')||!element.closest('#courseView,#play'))return;
+ clearAimTouch();
+ touchAim={id:event.pointerId,previousX:event.clientX,previousY:event.clientY,dragged:false,map:!!element.closest('.minimap-wrap')};
+ element.setPointerCapture(event.pointerId);
+ if(touchAim.map)courseMapHold=setTimeout(()=>{
+  if(!touchAim || touchAim.dragged)return;
+  touchAim.dragged=true;
+  if(planning==='finder')togglePlan('finder');else rangeFinderAction();
+ },440);
+});
+document.body.addEventListener('pointermove',event=>{
+ if(event.pointerId!==touchAim?.id)return;
+ if(!roomOwnsInput()||phase!=='ready'||shell.state!=='play'){clearAimTouch();return;}
+ const dx=event.clientX-touchAim.previousX,dy=event.clientY-touchAim.previousY;
+ if(!touchAim.dragged && Math.hypot(dx,dy)<4)return;
+ touchAim.dragged=true;clearTimeout(courseMapHold);
+ touchAim.previousX=event.clientX;touchAim.previousY=event.clientY;
+ if(planning==='finder'){
+  panFinder(dx/gameFrame.width*100);tiltFinder(-dy/gameFrame.height*70);
+ }else{
+  aim-=dx/gameFrame.width*1.2;
+  if(planning==='overhead')zoomPlan(-dy/gameFrame.height*7);
+ }
+ view(false);
+});
+document.body.addEventListener('pointerup',event=>{
+ if(event.pointerId!==touchAim?.id)return;
+ const {map,dragged}=touchAim;clearAimTouch();
+ if(!dragged && roomOwnsInput() && phase==='ready'){
+  if(planning){setPlanning(false);view(true);}
+  else if(map)togglePlan();
+ }
+});
+for(const event of ['blur','pointercancel','lostpointercapture'])window.addEventListener(event,clearAimTouch);
+let touchShape=null;
+document.body.addEventListener('pointerdown',event=>{
+ if(phase!=='shape'||!sections||replayInput||touchShape||setup.cpuSeats?.[active]||!roomOwnsInput())return;
+ if(event.pointerType==='mouse'||!event.isPrimary||!$('panel').hidden||production&&shell.state!=='play')return;
+ const target=event.target.closest('#courseView,#shotModeAction,.gaugeVisual');if(!target)return;
+ touchShape={id:event.pointerId,originX:event.clientX,originY:event.clientY,x:0,y:0,prompt:target.id==='shotModeAction'};
+ target.setPointerCapture(event.pointerId);
+});
+document.body.addEventListener('pointermove',event=>{
+ if(touchShape?.id!==event.pointerId)return;
+ const radius=Math.max(26,gameFrame.width*.045);
+ const x=(event.clientX-touchShape.originX)/radius,y=(touchShape.originY-event.clientY)/radius;
+ if(Math.hypot(x,y)<.12){touchShape.x=touchShape.y=0;return;}
+ if(touchShape.prompt)draggedShotPrompt=true;
+ touchShape.x=x;touchShape.y=y;steerShot(x,y);
+});
+document.body.addEventListener('lostpointercapture',event=>{
+ if(touchShape?.id===event.pointerId)touchShape=null;
+});
+let touchSeat=0;
+function touchOwnsTurn(){
+ return !setup.cpuSeats?.[active] && (online.id?roomOwnsInput():active===touchSeat);
+}
+function touchContext(){
+ if(shell.state!=='play'||!$('panel').hidden||loadBusy||!clubBinding||!touchOwnsTurn()||
+    !['ready','meter','shape'].includes(phase)||planning==='finder')return null;
+ return {view:planning==='overhead'?'overhead':'shot',turn:generation+'/'+playingHole+'/'+active+'/'+turnSequence};
+}
+// Native HUD actions share the touch seat too. Menus and Pause stay available
+// while another local human, the CPU or a remote room member is playing.
+for(const type of ['pointerdown','pointerup','click'])document.addEventListener(type,e=>{
+ if((e.pointerType==='touch'||e.sourceCapabilities?.firesTouchEvents) && shell.state==='play' &&
+    e.target.closest('#play,#courseView') && !e.target.closest('#menu') && !touchOwnsTurn()){
+  e.preventDefault();e.stopImmediatePropagation();
+ }
+},true);
+function sampleKeyboardShape(){
+ const held=(...keys)=>keys.some(key=>shapeKeyboard.has(key));
+ const x=Number(held('ArrowRight','KeyD','KeyL'))-Number(held('ArrowLeft','KeyA','KeyJ'));
+ const y=Number(held('ArrowUp','KeyW','KeyI'))-Number(held('ArrowDown','KeyS','KeyK'));
+ steerShot(x,y);
+}
 function steerShot(x,y){
- if(phase!=='shape'||!sections)return false;
- const elapsed=performance.now()-meterStart,abbreviated=bowserJrDrive();
- if((!abbreviated && elapsed<shapeHoldMs) || elapsed>=shapingDuration(shotPower,abbreviated))return false;
+ if(phase!=='shape')return false;
+ if(!sections||replayInput||(!x&&!y))return true;
+ const elapsed=performance.now()-meterStart,abbreviated=legacyShortSweep();
+ if((!abbreviated && elapsed<shapeHoldMs) || elapsed>=shapingDuration(shotPower,abbreviated))return true;
  const position=shotPower*shapingFraction(elapsed,shotPower,abbreviated);
  const capacity=shapeSections(roundPlayers[active],1,ratingVersion);
  const pair=sections[Math.min(sections.length-1,Math.floor(position*capacity))];
  if(!pair[0] && !pair[1] && (x||y))shotCue('shape',.32);
- if(Math.abs(x)>Math.abs(pair[0]))pair[0]=T.MathUtils.clamp(x,-1,1);
- if(Math.abs(y)>Math.abs(pair[1]))pair[1]=T.MathUtils.clamp(y,-1,1);
+ // Keep the most recent stick direction as one vector. Two strokes on
+ // successive axes must not leave a diagonal assembled from separate inputs.
+ const radius=Math.max(1,Math.hypot(x,y));
+ pair[0]=x/radius;pair[1]=y/radius;
  return true;
 }
-function pollGamepad(now){fastForwardHeld=false;if(online.id&&!roomOwnsInput()){pollPad(0,false,now,null);return;}pollPad(online.id?0:players.length?active:0,!$('panel').hidden,now,{
- special:readySpecial,steer:steerShot,held:down=>{fastForwardHeld=down;},plan:togglePlan,finder:()=>togglePlan('finder'),back:()=>lockButton(true),menu:toggleMenu, shot:()=>phase==='complete'?$('next').click():lockButton(), club:cycleClub, spin:cycleSpin,
- loft:value=>{if(planning)(planning==='finder'?tiltFinder:zoomPlan)(value);else if(phase==='shape')loft=T.MathUtils.clamp(loft+value*.2,-1,1);},grid:()=>$('gridToggle').click(), aim:direction=>$(direction<0?'left':'right').click()
-});}
-let fastForwardHeld=false,fastForwardArmed=false,keyForward=false;
-addEventListener('keyup',e=>{shapeKeyboard.delete(e.code);if(e.code==='Space')keyForward=false;});
-addEventListener('blur',()=>{shapeKeyboard.clear();keyForward=false;fastForwardHeld=false;});
+const gameplayActions={
+ special:readySpecial,steer:steerShot,rightStick:(x,y,now)=>{if(planning==='finder')steerFinder(x,y,now);},held:down=>{fastForwardHeld=down;},plan:togglePlan,finder:rangeFinderAction,zoom:value=>{if(planning)(planning==='finder'?tiltFinder:zoomPlan)(value);},back:()=>lockButton(true),menu:toggleMenu,clubInfo:showClubInfo,shot:()=>phase==='complete'?$('next').click():lockButton(),club:cycleClub,shotType:cycleShotType,
+ loft:value=>{if(planning)(planning==='finder'?tiltFinder:zoomPlan)(value);else if(phase==='ready')cycleClub(value>0?-1:1);},grid:()=>$('gridToggle').click(),aim:direction=>$(direction<0?'left':'right').click()
+};
+const touchController=production?createTouchController($('play'),touchContext,gameplayActions):null;
+const pollPad=controllerInput(touchController?.physical);
+function pollGamepad(now){fastForwardHeld=false;if(online.id&&!roomOwnsInput()){
+ pollPad(0,false,now,{pauseOnly:index=>{if(index===ownerIndex(0,rawPads()))toggleMenu(0);}});return;
+}if(!online.id&&setup.cpuSeats?.[active]&&phase!=='complete'){pollPad(active,false,now,{pauseOnly:index=>{
+ const seat=assigned.findIndex(pad=>pad?.index===index);
+ if(setup.cpuSeats[seat]===false)toggleMenu(seat);
+}});return;}pollPad(online.id?0:players.length?active:0,!$('panel').hidden,now,gameplayActions);}
+let fastForwardHeld=false,fastForwardArmed=false,keyForward=false,touchForward=false;
+addEventListener('keyup',e=>{shapeKeyboard.delete(e.code);if(['Space','KeyX','KeyB'].includes(e.code))keyForward=false;});
+addEventListener('blur',()=>{shapeKeyboard.clear();touchShape=null;keyForward=false;fastForwardHeld=false;touchForward=false;});
 function tick(){const now=performance.now();let dt=Math.min(.1,(now-last)/1000);last=now;frameDelta=dt;
+ if(pausedAt===null && (!production || shell.state==='intro' || shell.state==='play'))holeObjects.userData.advanceGallery?.(dt);
+ const roomMenu=production&&online.id&&!$('panel').hidden;
  if(production && shell.state!=='play'){
+  touchController?.update(now);
   waitingForRelease=true;
   pollPad(players.length?active:0,false,now,null);
   if(shell.state==='intro')flyover(now);
-  return;
- }
- if(production && waitingForRelease){
+  if(!roomMenu)return;
+ }else if(production && waitingForRelease){
   pollPad(active,false,now,null);
   waitingForRelease=Array.from(navigator.getGamepads()||[]).some(p=>p?.buttons.some(b=>b.pressed));
  }else pollGamepad(now);
- if(pausedAt!==null)return;
+ touchController?.poll(now);
  if(online.id)updateRoom();
+ if(pausedAt!==null||roomMenu&&!roomPlayback)return;
  advanceNpcPoses(world,dt);
  if(phase==='moving'){
-  if(!fastForwardHeld && !keyForward)fastForwardArmed=true;
-  if(fastForwardArmed && (fastForwardHeld || keyForward)){
+  if(!fastForwardHeld && !keyForward && !touchForward)fastForwardArmed=true;
+  if(fastForwardArmed && (fastForwardHeld || keyForward || touchForward)){
    flightStart-=dt*1000;dt*=2;frameDelta=dt;
   }
  }else fastForwardArmed=false;
  if(!fruitFlight.length || phase!=='moving')movePartner(dt);
  if(mixer){mixer.update(dt);applyEyeMotion(avatar,action);}
  if(specialArmed && action?.getClip().name==='spshot_before' && action.time>=action.getClip().duration)playClip('spshot_before_loop',true);
- if(phase==='shape' && shapeKeyboard.size)steerShot(Number(shapeKeyboard.has('ArrowRight'))-Number(shapeKeyboard.has('ArrowLeft')),Number(shapeKeyboard.has('ArrowUp'))-Number(shapeKeyboard.has('ArrowDown')));
- if(!players.length){sky.position.copy(camera.position);return;}if(playback && phase==='ready' && !loadBusy && clubBinding){
+ if(phase==='shape'){if(shapeKeyboard.size)sampleKeyboardShape();if(touchShape)steerShot(touchShape.x,touchShape.y);}
+ if(!players.length){sky.position.copy(camera.position);return;}if(!online.id&&phase==='ready'&&!loadBusy&&clubBinding&&setup.cpuSeats?.[active]&&!playback&&!queuedReplay)void planLocalCpuTurn();if(playback && phase==='ready' && !loadBusy && clubBinding){
  const cmd=playback[playbackIndex];
+ const selectedChanged=cmd && showClubBag(cmd.assetVersion,cmd.club);
  if(!cmd)playback=null;
- else if($('club').value!==cmd.club){$('club').value=cmd.club;$('club').dispatchEvent(new Event('change'));}
+ else if(!shownBag.includes(cmd.club)){
+  console.warn('Replay club unavailable for the active golfer',cmd.club,roundPlayers[active]);
+  playback=null;cpuDriving=false;
+ }
+ else if(selectedChanged || $('club').value!==cmd.club){$('club').value=cmd.club;$('club').dispatchEvent(new Event('change'));}
  else{
-  if(cmd.special && !specialArmed){readySpecial();if(specialArmed!==cmd.special)throw Error('Special replay does not match the ready golfer or energy');}
-  aim=cmd.aim;if(cmd.club==='putter' && puttSetting(cmd.puttRange))greenRange=cmd.puttRange;$('spin').value=String(cmd.spin);$('wind').value=cmd.wind;
+  if(cmd.special && !specialArmed){cpuPlaybackArming=!!setup.cpuSeats?.[active];try{readySpecial();}finally{cpuPlaybackArming=false;}if(specialArmed!==cmd.special)throw Error('Special replay does not match the ready golfer or energy');}
+  aim=cmd.aim;halfShot=cmd.halfShot===true;if(cmd.club==='putter' && puttSetting(cmd.puttRange))greenRange=cmd.puttRange;$('spin').value=String(cmd.spin);$('wind').value=cmd.wind;
   replayReadyAt??=now;
-  if(now-replayReadyAt>=850){queuedReplay=cmd;queuedFruitSpread=!!cmd.fruitSpread;playbackIndex++;shoot();}
+  // A remote golfer already chose power and shaping before submitting the
+  // command. Both screens should show the swing from the same acceptance.
+  if(roomPlayback||now-replayReadyAt>=850){queuedReplay=cmd;queuedFruitSpread=!!cmd.fruitSpread;playbackIndex++;shoot();}
  }
 }
 if(queuedReplay && phase==='meter'){
  const fraction=shotClub==='putter'?puttFraction(queuedReplay.power,greenRange):queuedReplay.power;
- if(now-meterStart>=fraction*shapeScaleMs){$('power').value=fraction;shoot();}
+ if(roomPlayback||now-meterStart>=fraction*shapeScaleMs){
+  $('power').value=fraction;shoot();
+  if(roomPlayback&&phase==='shape')beginSwing();
+ }
 }
-if(phase==='shape'||phase==='meter')advanceSwingFit();
+
 if(phase==='swing' || phase==='moving')advanceForecast();
-if(phase==='shape'&&now-meterStart>=shapingDuration(shotPower,bowserJrDrive()))beginSwing();if(phase==='swing'){advanceSwingFit();updateClub();}if(phase==='swing'&&!swingFit&&(action?action.time>=Math.min(impactTime,action.getClip().duration):now-swingStart>=impactTime*1000)){const before=players[active];shotOrigin=new T.Vector3(before.x,before.y,before.z);flightStart=now;minGroundClearance=Infinity;flightHeading.set(Math.sin(shotAim),0,Math.cos(shotAim));trailPoints=[{p:shotOrigin.clone(),t:0}];shotSamples=[];nextSample=0;shotAccuracy=impactDeviation(shotClub,shotPower,surface(before.x,before.z),seededDraw);if(action){action.time=Math.min(impactTime,action.getClip().duration);mixer.update(0);positionAvatar();updateClub();avatarOrigin=avatar.position.clone();}if(clubBinding&&shotTelemetry){const f=new T.Vector3(Math.sin(shotAim),0,Math.cos(shotAim));shotTelemetry.actualLaunchFaceMiss=clubBinding.model.localToWorld(clubBinding.face.clone()).distanceTo(contactTarget(before,shotAim));shotTelemetry.contactWithinTolerance=shotTelemetry.actualLaunchFaceMiss<=.035;shotTelemetry.contactTargetRadius=ballRadius;shotTelemetry.contactTolerance=.035;shotTelemetry.headProxyError=clubBinding.lastHeadError;shotTelemetry.handShaftError=clubBinding.lastGripError;shotTelemetry.footSupport=avatar?.userData.support||null;shotTelemetry.hiddenVariants=avatar?.userData.hiddenVariants||[];}players[active]=launch(before,shotClub,shotPower,shotAim+shotAccuracy.angle,{puttRange:shotPuttRange,shortGreenPutt,spin,curve:shape,loft,driverScale:ratedShot?driverRangeRatio(roundPlayers[active],ratingVersion):1,sections:activeSections(),shocked:thunderPower(players[active],shotClub,shotPower,specialAreas,active),specialEffect:specialShots[specialArmed]?.[1],...shotWind()});if(specialArmed==='hanachan' && useFruitSpread)startFruitFlight(players[active]);players[active].strokes++;shotSamples.push({t:0,x:before.x,y:before.y,z:before.z,mode:players[active].mode,surface:surface(before.x,before.z),speed:Math.hypot(players[active].vx,players[active].vy,players[active].vz)});lastBounce=0;
+if(phase==='shape'&&now-meterStart>=shapingDuration(shotPower,legacyShortSweep()))beginSwing();if(phase==='swing')updateClub();if(phase==='swing'&&(action?action.time>=Math.min(impactTime,action.getClip().duration):now-swingStart>=impactTime*1000)){const before=players[active];shotOrigin=new T.Vector3(before.x,before.y,before.z);flightStart=now;minGroundClearance=Infinity;flightHeading.set(Math.sin(shotAim),0,Math.cos(shotAim));trailPoints=[{p:shotOrigin.clone(),t:0}];shotSamples=[];nextSample=0;shotAccuracy=impactDeviation(shotClub,shotPower,surface(before.x,before.z),seededDraw);if(action){action.time=Math.min(impactTime,action.getClip().duration);mixer.update(0);positionAvatar();updateClub();avatarOrigin=avatar.position.clone();}if(clubBinding&&shotTelemetry){const f=new T.Vector3(Math.sin(shotAim),0,Math.cos(shotAim));shotTelemetry.actualLaunchFaceMiss=clubBinding.model.localToWorld(clubBinding.face.clone()).distanceTo(contactTarget(before,shotAim));if(clubBinding.driverGrips){
+ shotTelemetry.nativeMarkerAimMiss=shotTelemetry.actualLaunchFaceMiss;
+ shotTelemetry.surfaceGap=headSphereClearance(clubBinding,before,ballRadius);
+ shotTelemetry.actualLaunchFaceMiss=Math.abs(shotTelemetry.surfaceGap);
+ }shotTelemetry.contactWithinTolerance=shotTelemetry.actualLaunchFaceMiss<=.035;shotTelemetry.contactTargetRadius=ballRadius;shotTelemetry.contactTolerance=.035;shotTelemetry.headProxyError=clubBinding.lastHeadError;shotTelemetry.handShaftError=clubBinding.lastGripError;shotTelemetry.footSupport=avatar?.userData.support||null;shotTelemetry.hiddenVariants=avatar?.userData.hiddenVariants||[];}players[active]=launch(before,shotClub,shotPower,shotAim+shotAccuracy.angle,{...strokePhysics(shotVersion),puttRange:shotPuttRange,shortGreenPutt,standardGolfer,dryGreen,halfShot,spin,curve:shape,loft,driverScale:ratedShot?driverRangeRatio(roundPlayers[active],ratingVersion):1,sections:activeSections(),shocked:thunderPower(players[active],shotClub,shotPower,specialAreas,active),specialEffect:specialShots[specialArmed]?.[1],...shotWind()});if(specialArmed==='hanachan' && useFruitSpread)startFruitFlight(players[active]);players[active].strokes++;shotSamples.push({t:0,x:before.x,y:before.y,z:before.z,mode:players[active].mode,surface:surface(before.x,before.z),speed:Math.hypot(players[active].vx,players[active].vy,players[active].vz)});lastBounce=0;
 if(production)shotHaptics(active);
 const startLie=surface(shotOrigin.x,shotOrigin.z);
 eventSound(contactSound(startLie,shotClub));
@@ -2130,10 +2833,7 @@ phase='moving';acc=0;}if(phase==='meter'){$('power').value=1-Math.abs(((now-mete
  if(fruitFlight.length){movePartner(1/240);stepFruitFlight(1/240,b);}
  if(!['air','roll'].includes(b.mode)){acc-=1/240;continue;}
  const priorBounce=b.bounces;step(b,ground,cup,1/240,surface);if(b.specialEffect)specialContact(b,priorBounce);if(specialAreas.length)advanceBombContacts(b);if((b.mode==='air' || b.mode==='roll' && shotClub!=='putter' && Math.hypot(b.vx,b.vz)>1)&&(!trailPoints.length||b.time-trailPoints.at(-1).t>=1/60-1e-7)){trailPoints.push({p:new T.Vector3(b.x,b.y+(b.mode==='roll'?.035:0),b.z),t:b.time});}const gh=ground(b.x,b.z);if(Number.isFinite(gh)&&['air','roll'].includes(b.mode))minGroundClearance=Math.min(minGroundClearance,b.y-gh-ballRadius);const wh=waterHeight(b.x,b.z);if(waterPenalty(b,wh,gh)){b.mode="penalty";b.penalty=true;b.vx=b.vy=b.vz=0;}if(b.time>=nextSample){shotSamples.push({t:b.time,x:b.x,y:b.y,z:b.z,mode:b.mode,surface:surface(b.x,b.z),speed:Math.hypot(b.vx,b.vy,b.vz),groundClearance:Number.isFinite(gh)?b.y-gh-ballRadius:null});nextSample=b.time+1/30;}acc-=1/240;}if(fruitFlight.length)drawFruitFlight();if(trail){trail.material.uniforms.smokeball.value=b.specialEffect==='smoke';if(trailPoints.length>96)trailPoints.splice(0,trailPoints.length-96);trail.update(trailPoints,camera,b.time,b.mode==='air' && b.bounces===0,b.mode==='roll');}if(!['air','roll'].includes(b.mode) && !fruitFlight.some(f=>!f.body.spent)){trail?.clear();phase='result';
-if(online.id&&roomPlayback){
- roomObservation={sequence:roomPlayback.sequence,result:{mode:b.mode,x:b.x,y:b.y,z:b.z}};
- sendRoom('settled',roomObservation);
-}
+
 
 if(production && b.mode==='rest' && shotOrigin && lieCode(surface(shotOrigin.x,shotOrigin.z))!==1 &&
    lieCode(surface(b.x,b.z))===1 && b.strokes<=terrain.c.pars[playingHole]-2)void shotCallout('greenResult');
@@ -2143,54 +2843,110 @@ if(b.mode==='holed'){if(setup.specialShots)energy[active]=Math.min(100,energy[ac
      avatar.userData.clips.some(clip=>clip.name==='re_par');
    greenVisibility(avatar,false);
    playClip(luigiPar?'re_par':'re_happy',false);
- }}advanceAt=Math.max(now+(b.mode==='holed'?2700:1500),flightStart+1800);shotRecords.push({...(fruitFlight.length?{fruitImpacts:fruitFlight.map(f=>f.impact)}:{}),special:specialArmed,shocked:!!b.shocked,partnerHit:!!b.partnerHit,sections:activeSections(),course:terrain.c.id,hole:playingHole+1,player:active+1,club:shotClub,power:shotPower,spin,shape,loft,propHits:b.propHits,foliageHits:b.foliageHits,...(b.recovery?{recovery:b.recovery}:{}),carry:b.carry,distance:Math.hypot(b.x-b.startX,b.z-b.startZ),duration:b.time,bounces:b.bounces,peak:b.peak-b.startY,absolutePeak:b.peak,rollout:b.rollout,bounceTravel:b.bounceTravel,airTime:b.airTime,rollTime:b.rollTime,impact:shotTelemetry,accuracy:shotAccuracy,wind:recordedWind(),launchPosition:{x:b.startX,y:b.startY,z:b.startZ},endPosition:{x:b.x,y:b.y,z:b.z},surfaceStart:surface(b.startX,b.startZ),surfaceEnd:surface(b.x,b.z),samples:shotSamples.slice(),minGroundClearance:Number.isFinite(minGroundClearance)?minGroundClearance:null,penalty:b.penalty||false});if(b.mode==='penalty'){b.strokes++;b.x=b.startX;b.z=b.startZ;updateGroundPatch(b.x,b.z,true);b.y=ground(b.x,b.z)+ballRadius;b.mode='rest';}}}if(phase==='result'&&!displaced&&now>=advanceAt&&(!online.id||online.state?.round?.sequence===turnSequence)){clearOpponentAreas();if(players.every(p=>p.mode==='holed')){phase='complete';playback=null;roundScores.set(playingHole,players.map(p=>p.strokes));round=players.map(()=>0);for(const scores of roundScores.values())round=round.map((v,i)=>v+scores[i]);$('next').disabled=playingHole===17||(roundMode==='match'&&matchStanding(roundScores,playingHole).finished);
+ }}advanceAt=Math.max(now+(b.mode==='holed'?2700:1500),flightStart+1800);shotRecords.push({...(fruitFlight.length?{fruitImpacts:fruitFlight.map(f=>f.impact)}:{}),special:specialArmed,shocked:!!b.shocked,partnerHit:!!b.partnerHit,sections:activeSections(),course:terrain.c.id,hole:playingHole+1,player:active+1,club:shotClub,...(halfShot?{halfShot:true}:{}),power:shotPower,spin,shape,loft,propHits:b.propHits,foliageHits:b.foliageHits,...(b.recovery?{recovery:b.recovery}:{}),carry:b.carry,distance:Math.hypot(b.x-b.startX,b.z-b.startZ),duration:b.time,bounces:b.bounces,peak:b.peak-b.startY,absolutePeak:b.peak,rollout:b.rollout,bounceTravel:b.bounceTravel,airTime:b.airTime,rollTime:b.rollTime,impact:shotTelemetry,accuracy:shotAccuracy,wind:recordedWind(),launchPosition:{x:b.startX,y:b.startY,z:b.startZ},endPosition:{x:b.x,y:b.y,z:b.z},surfaceStart:surface(b.startX,b.startZ),surfaceEnd:surface(b.x,b.z),samples:shotSamples.slice(),minGroundClearance:Number.isFinite(minGroundClearance)?minGroundClearance:null,penalty:b.penalty||false});if(b.mode==='penalty'){b.strokes++;b.x=b.startX;b.z=b.startZ;updateGroundPatch(b.x,b.z,true);b.y=ground(b.x,b.z)+ballRadius;b.mode='rest';}}}if(!online.id&&phase==='result'&&!displaced&&now>=advanceAt){clearOpponentAreas();if(players.every(p=>p.mode==='holed')){phase='complete';playback=null;roundScores.set(playingHole,players.map(p=>p.strokes));round=players.map(()=>0);for(const scores of roundScores.values())round=round.map((v,i)=>v+scores[i]);$('next').disabled=playingHole===17||(roundMode==='match'&&matchStanding(roundScores,playingHole).finished);
 $('advanceHole').hidden=$('next').disabled;
 if(!replayingRound)$('progress').textContent=personalBest(localStorage,roundCourse,playingHole,players.map(p=>p.strokes));
 if(production){
- if(players.length===2 && players[0].strokes!==players[1].strokes)honor=players[0].strokes<players[1].strokes?0:1;
+ if(players.length>1){let best=Infinity;for(let i=0;i<players.length;i++)if(players[i].strokes<best){best=players[i].strokes;honor=i;}}
  const final=playingHole>=lastHole() || (roundMode==='match' && matchStanding(roundScores,playingHole,lastHole()).finished);
  $('next').disabled=final;shell.result({hole:playingHole+1,final});
 }
-captureBoundary();try{localStorage.setItem(replayKey,JSON.stringify(roundRecord()));}catch(e){console.warn('Replay storage unavailable',e);}refreshScorecard();$('scorecard').open=true;$('panel').hidden=false;$('resume').hidden=false;}else{const other=1-active;if(players[other] && players[other].mode!=='holed'&&(players[other].strokes===0||players[active].mode==='holed'||Math.hypot(players[other].x-cup.x,players[other].z-cup.z)>=Math.hypot(players[active].x-cup.x,players[active].z-cup.z)))active=other;address();}}$('shapeInfo').textContent=phase==='shape'?(shape<0?'← ':shape>0?'→ ':'STRAIGHT ')+Math.abs(shape*100).toFixed(0)+'%':'';view();updateClub();updateHUD();sky.position.copy(camera.position);if(waterNormal)waterNormal.offset.set(now*.000025,now*.000014);drawMinimap();}
+captureBoundary();try{localStorage.setItem(replayKey,JSON.stringify(roundRecord()));}catch(e){console.warn('Replay storage unavailable',e);}refreshScorecard();$('scorecard').open=true;$('panel').hidden=false;$('resume').hidden=false;}else{let next=-1,best=-1;for(let offset=1;offset<=players.length;offset++){const seat=(active+offset)%players.length,b=players[seat];if(!b||b.mode==='holed')continue;const distance=Math.hypot(b.x-cup.x,b.z-cup.z);if(distance>best){best=distance;next=seat;}}if(next>=0)active=next;courseMusic(terrain.c.id);address();}}$('shapeInfo').textContent=phase==='shape'?(shape<0?'← ':shape>0?'→ ':'STRAIGHT ')+Math.abs(shape*100).toFixed(0)+'%':'';view();updateClub();updateHUD();sky.position.copy(camera.position);if(waterNormal)waterNormal.offset.set(now*.000025,now*.000014);drawMinimap();}
 
 $('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(shotRecords,null,2)],{type:'application/json'}));a.download='boofio-shot-telemetry.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};
 let turnSequence=0,boundaryState=null,lastCommand=null;
 function captureBoundary(){
  boundaryState=snapshot({ratingVersion,course:terrain.c.id,hole:playingHole,tee:production?setup.tee:0,pin:production?setup.pin:0,cup,honour:honor,active,sequence:turnSequence,seed:randomState,weather:recordedWind(),format:roundMode,firstHole:production?setup.start-1:playingHole,lastHole:production?lastHole():17,players,golfers:roundPlayers,bags:production?setup.bags:roundPlayers,scores:roundScores,phase,specialRules:setup.specialShots,energy,zones:specialAreas.map(({x,y,z,kind,seat,points})=>({x,y,z,kind,seat,...(points?.length?{points:points.map(p=>({...p}))}:{})}))});
- if(online.id&&online.state?.round)boundaryState.assetVersion=online.state.round.assetVersion;
+ if(online.id&&online.state?.round){boundaryState.assetVersion=online.state.round.assetVersion;boundaryState.ratingVersion=roundRatings(online.state.round);}
 }
 let openingPlayer=0,honor=0,flyoverStart=0,waitingForRelease=true,firstRoundShot=0;
 const lastHole=()=>Math.min(17,setup.start+setup.holes-2);
+let holeFlyover=null;
+const aerialEye=new T.Vector3(),aerialTarget=new T.Vector3();
+function prepareFlyover(ball){
+ const slot=playingHole*5+(production?setup.tee:0);
+ const recovered=teeRoutes?.[terrain.c.id]?.[slot]??[];
+ const points=[new T.Vector3(ball.x,ball.y,ball.z)];
+ for(const p of recovered.slice(1,-1)){
+  const waypoint=new T.Vector3(...p);
+  if(waypoint.distanceTo(points.at(-1))>1)points.push(waypoint);
+ }
+ points.push(new T.Vector3(cup.x,cup.y,cup.z));
+ const path=new T.CatmullRomCurve3(points),length=path.getLength();
+ const stations=9,eyes=[],targets=[];
+ for(let i=0;i<stations;i++){
+  const u=i/(stations-1),along=path.getPointAt(u),dir=path.getTangentAt(u);
+  dir.y=0;dir.normalize();
+  const side=new T.Vector3(dir.z,0,-dir.x);
+  const eye=along.clone().addScaledVector(dir,-46).addScaledVector(side,24+20*Math.sin(Math.PI*u));
+  const look=path.getPointAt(Math.min(1,u+28/Math.max(1,length)));
+  const y=ground(eye.x,eye.z,along.y),focus=ground(look.x,look.z,look.y);
+  eye.y=Math.max(Number.isFinite(y)?y:along.y,along.y)+55+8*Math.sin(Math.PI*u);
+  look.y=(Number.isFinite(focus)?focus:look.y)+1;
+  eyes.push(eye);targets.push(look);
+ }
+ // Smooth station heights before constructing the path. Player-facing camera
+ // positions are then independent of terrain texel boundaries and frame rate.
+ function route(stations){
+  const smoothed=stations.map((p,i)=>{
+   const q=p.clone();
+   q.y=(stations[Math.max(0,i-1)].y+2*p.y+stations[Math.min(stations.length-1,i+1)].y)/4;
+   return q;
+  });
+  return new T.CatmullRomCurve3(smoothed);
+ }
+ return {eye:route(eyes),target:route(targets),duration:T.MathUtils.clamp(length/30,7,16)*1000};
+}
 function skipFlyover(){
  if(!clubBinding || loadBusy){if(!$('fatal').hidden)shell.error($('fatal').textContent);return;}
- view(true);updateHUD();shell.play();
+ if(!holeFlyover || shell.state!=='intro')return;
+ // The original dissolves its last aerial frame into the address camera.
+ renderer.render(scene,camera);
+ const picture=document.createElement('canvas'),surface=renderer.domElement,courseGeneration=generation;
+ picture.width=surface.width;picture.height=surface.height;picture.className='flyoverDissolve';
+ picture.getContext('2d').drawImage(surface,0,0);document.body.appendChild(picture);
+ holeFlyover=null;view(true);updateHUD();drawMinimap();
+ // Reveal the settled address under the dissolve. Input stays with the intro
+ // until its last frame, including when a player presses A again to skip.
+ $('console').hidden=true;
+ const finish=()=>{
+  picture.remove();
+  if(generation===courseGeneration && shell.state==='intro' && !holeFlyover)shell.play();
+ };
+ picture.animate([{opacity:1},{opacity:0}],{duration:420,easing:'ease-in-out'}).finished.then(finish,finish);
 }
 function flyover(now){
- const t=Math.min(1,(now-flyoverStart)/5000),b=players[active];
- const dx=cup.x-b.x,dz=cup.z-b.z,length=Math.hypot(dx,dz)||1,fx=dx/length,fz=dz/length;
- const ease=t*t*(3-2*t),along=length*(.03+.84*ease),side=18+18*Math.sin(t*Math.PI);
- const x=b.x+fx*(along-43)+fz*side,z=b.z+fz*(along-43)-fx*side;
- const tx=b.x+fx*Math.min(length,along+38),tz=b.z+fz*Math.min(length,along+38);
- const altitude=ground(x,z),target=ground(tx,tz);
- camera.position.set(x,Math.max(Number.isFinite(altitude)?altitude:b.y,b.y)+23+12*Math.sin(t*Math.PI),z);
- camera.lookAt(tx,Number.isFinite(target)?target+1:b.y,tz);updatePlants?.(camera.position);
- sky.position.copy(camera.position);
+ if(!holeFlyover)return;
+ const t=T.MathUtils.clamp((now-flyoverStart)/holeFlyover.duration,0,1);
+ // Ease the first and last tenth. The middle of the panorama moves steadily.
+ const ramp=.1;
+ const u=t<ramp?t*t/(2*ramp*(1-ramp)):t>1-ramp?1-(1-t)**2/(2*ramp*(1-ramp)):(t-ramp/2)/(1-ramp);
+ holeFlyover.eye.getPointAt(u,aerialEye);holeFlyover.target.getPoint(u,aerialTarget);
+ camera.position.copy(aerialEye);camera.lookAt(aerialTarget);
+ updatePlants?.(aerialEye);sky.position.copy(aerialEye);
  if(t===1)skipFlyover();
 }
 if(production)shell.attach({
  start(next){
   if(next){$('next').click();return;}
+  const pads=rawPads();
+  const unclaimed=setup.cpuSeats.findIndex((cpu,i)=>!cpu&&!pads.some(p=>assigned[i]?.index===p.index&&assigned[i]?.id===p.id));
+  touchSeat=unclaimed>=0?unclaimed:0;
+  if(online.id)windSeed=online.state?.round?.windSeed??referenceWindSeed;
+  else windSeed=localRounds++===0?referenceWindSeed:crypto.getRandomValues(new Uint32Array(1))[0];
   honor=0;roomEpoch=null;roomPlayback=null;roomObservation=null;awaitingCommand=null;firstRoundShot=shotRecords.length;
-  for(const [id,v] of Object.entries({scenes:setup.course,hole:setup.start-1,mode:setup.format,p1:setup.players[0],p2:setup.players[1]??'',wind:setup.wind}))$(id).value=v;
+  for(const [id,v] of Object.entries({scenes:setup.course,hole:online.id&&online.state?.round?online.state.round.hole:setup.start-1,mode:setup.format,p1:setup.players[0],p2:setup.players[1]??'',wind:setup.wind}))$(id).value=v;
   $('load').click();
  },
  safePause:()=>{if($('panel').hidden)toggleMenu();},resume:toggleMenu,skip:skipFlyover,leave:()=>resetPlay(true),
+ changeClubType:()=>{if(roomOwnsInput())cycleShotType();return clubInfoData().selected;},
  scores(){
   const label=roundMode==='match'?matchStanding(roundScores,playingHole,lastHole()).label:
-   round.map((score,i)=>'Player '+(i+1)+' · '+score).join('     ')+(round.length===2 && shell.state==='result'&&playingHole>=lastHole()?'     '+(round[0]===round[1]?'Tie':round[0]<round[1]?'Player 1 wins':'Player 2 wins'):'');
+   round.map((score,i)=>'Player '+(i+1)+' · '+score).join('     ')+(round.length>1 && shell.state==='result'&&playingHole>=lastHole()?'     '+strokeWinner():'');
   const rows=new Map(roundScores);if(players.length && !rows.has(playingHole))rows.set(playingHole,players.map(p=>p.strokes));const putts=new Map();
   for(const shot of shotRecords.slice(firstRoundShot))if(shot.club==='putter'){
-   const hole=shot.hole-1,pair=putts.get(hole)??[0,0];pair[shot.player-1]++;putts.set(hole,pair);
+   const hole=shot.hole-1,counts=putts.get(hole)??roundPlayers.map(()=>0);
+   counts[shot.player-1]++;putts.set(hole,counts);
   }
   return {label,rows,putts,pars:terrain.c.pars};
  }

@@ -1,3 +1,5 @@
+import {gameFrame,onGameResize} from './render_resolution.mjs';
+import {mainMenuArt} from './main_menu_art.mjs';
 // Private Switch layout projection. Part roots inherit the instance transform,
 // rather than scaling their independent editor design rectangle into the slot.
 const scenes=await fetch('/shell/native-layout.json').then(r=>{
@@ -17,12 +19,11 @@ export function clearMenuSurfaces(){
  }
 }
 function drawMenuSurfaces(){for(const [node,draw] of menuSurfaces)if(node.isConnected)draw();}
-window.addEventListener('resize',drawMenuSurfaces);
 function repaint(){
  revision++;
- if(!redraw)redraw=requestAnimationFrame(()=>{redraw=0;if(lastHeader)drawNativeHeader(lastHeader);if(lastClubs)drawNativeClubs(lastClubs);if(lastFinder)renderFinder(lastFinder);drawMenuSurfaces();});
+ if(!redraw)redraw=requestAnimationFrame(()=>{redraw=0;if(lastHeader)drawNativeHeader(lastHeader);if(lastClubs)drawNativeClubs(lastClubs);if(lastFinder)renderFinder(lastFinder,lastFinderZoom);drawMenuSurfaces();});
 }
-let lastClubs,lastFinder;
+let lastClubs,lastFinder,lastFinderZoom=false;
 function fontsChanged(){textMetrics.clear();opticalRuns.clear();repaint();}
 for(const name of ['Logona','logona_h','gigag','newrodin_eb'])document.fonts.load('32px '+name).then(fontsChanged);
 function bitmap(src){
@@ -112,6 +113,12 @@ let warmedClubMasks;
 export function prepareClubMasks(sources){
  if(warmedClubMasks)return warmedClubMasks;
  warmedClubMasks=(async()=>{
+  // BFLAN selects these textured gradients one frame apart on a club change.
+  const slots=(clubOpen.textures??[]).map(name=>{
+   const src=scenes.prt_clubslot.textures[name];
+   bitmap(src);return images.get(src).decode();
+  });
+  const readySlots=Promise.allSettled(slots);
   for(const src of new Set(sources)){
    bitmap(src);
    const img=images.get(src);
@@ -119,19 +126,21 @@ export function prepareClubMasks(sources){
    try{await img.decode();}catch{continue;}
    tint(img,clubMaskInk,true);
   }
+  await readySlots;
  })();
  return warmedClubMasks;
 }
+function positionHit(ctx,button,x,y,w,h,offsetX=0){
+ const matrix=ctx.getTransform(),a=matrix.transformPoint(new DOMPoint(x,y)),b=matrix.transformPoint(new DOMPoint(x+w,y+h));
+ const box=[a.x+offsetX,a.y,b.x-a.x,b.y-a.y].map(v=>Math.round(v/gameFrame.ratio));
+ if(box.join('/')!==button.dataset.rect){
+  button.dataset.rect=box.join('/');const [left,top,width,height]=box;
+  Object.assign(button.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px'});
+ }
+}
 function paintPicture(ctx,p,scene,o,x,y,w,h){
  const m=scene.materials[p.material],ink=o.tint??materialInk(m.rgba);
- if(o.hit){
-  const matrix=ctx.getTransform(),a=matrix.transformPoint(new DOMPoint(x,y)),b=matrix.transformPoint(new DOMPoint(x+w,y+h));
-  const box=[a.x,a.y,b.x-a.x,b.y-a.y].map(v=>Math.round(v/devicePixelRatio));
-  if(box.join('/')!==o.hit.dataset.rect){
-   o.hit.dataset.rect=box.join('/');const [left,top,width,height]=box;
-   Object.assign(o.hit.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px'});
-  }
- }
+ if(o.hit)positionHit(ctx,o.hit,x,y,w,h,o.hitOffsetX);
  if(o.plate){ctx.fillStyle=o.plate;ctx.fillRect(x,y,w,h);return;}
  if(o.video?.readyState>=2){ctx.drawImage(o.video,x,y,w,h);return;}
  const sampler=o.samplers?.[0]??m.texture[0],src=scene.textures[o.samplers?.[0]]??o.src??scene.textures[sampler];
@@ -241,6 +250,7 @@ function opticalText(ctx,text,inset){
 }
 function paintText(ctx,p,scene,o,x,y,w,h){
  if(!o.text)return;
+ if(o.hit)positionHit(ctx,o.hit,x,y,w,h,o.hitOffsetX);
  const [sx,sy,tracking]=p.metrics,font=o.font??p.font.split('.')[0];
  const cellScale=o.cellScale??(font==='logona'?.72:.84);
  ctx.font=(sy*cellScale)+'px '+font;ctx.fontKerning='normal';ctx.letterSpacing=tracking+'px';
@@ -249,11 +259,19 @@ function paintText(ctx,p,scene,o,x,y,w,h){
  const lines=String(o.text).split('\n'),width=Math.max(...lines.map(line=>measureLabel(ctx,line).width)),hmt=measureLabel(ctx,'Hg');
  const tm=ctx.getTransform();
  const aspect=o.square?Math.hypot(tm.c,tm.d)/Math.hypot(tm.a,tm.b):1;
- const scale=(o.advanceScale??1)*Math.min(aspect*sx/sy,w/Math.max(1,width));
+ const glyphSize=o.leadingIcon?sy*1.22:0,glyphAdvance=glyphSize*.73;
+ const scale=(o.advanceScale??1)*Math.min(aspect*sx/sy,w/Math.max(1,width+glyphAdvance));
  const advance=o.lineHeight??(sy*cellScale+p.metrics[3]),block=hmt.actualBoundingBoxAscent+hmt.actualBoundingBoxDescent+(lines.length-1)*advance;
  const vert=(p.alignment>>2)&3;
  const ty=y+(h-block)*(anchor[vert]??.5)+hmt.actualBoundingBoxAscent;
  ctx.translate(x+w*anchor[align],ty+(o.baselineShift??0));ctx.scale(scale,1);
+ if(o.leadingIcon){
+  const key=o.leadingIcon+'^u',atlas=scenes.sys_padicon,img=bitmap(atlas.textures[key]);
+  const start=-(width+glyphAdvance)*anchor[align];
+  if(img)ctx.drawImage(sprite(img,atlas.sprites[key]),start-(glyphSize-glyphAdvance)/2,(hmt.actualBoundingBoxDescent-hmt.actualBoundingBoxAscent-glyphSize)/2,glyphSize,glyphSize);
+  ctx.translate(glyphAdvance*(1-anchor[align]),0);
+ }
+ if(p.italicRatio)ctx.transform(1,0,-p.italicRatio,1,0,0);
  ctx.fillStyle=fill(ctx,p.colors.map(c=>colour(c,o.tint??materialInk(scene.materials[p.material].rgba))),0,-sy/2,w,sy);
  if(o.outline){ctx.lineJoin='round';ctx.lineWidth=o.outline;ctx.strokeStyle='rgba(16,18,24,.86)';lines.forEach((line,i)=>ctx.strokeText(line,0,i*advance));}
  for(const [i,line] of lines.entries()){
@@ -262,8 +280,14 @@ function paintText(ctx,p,scene,o,x,y,w,h){
   else ctx.fillText(line,0,0);
  }
 }
-export function paintScene(ctx,key,bindings={},motions=[],parts={}){
- const scene=scenes[key];if(!scene)return;
+const settledPoses=new WeakMap();
+function layoutPose(scene,key,motions){
+ // The fourteen club rows and the player cards share authored resting poses.
+ // Their material and pane tracks have the same endpoints on every turn.
+ const settled=motions.every(([name,frame=Infinity])=>frame===Infinity||frame===scene.animations[key+'_'+name]?.frames);
+ const poseKey=settled?motions.map(([name,frame=Infinity])=>name+':'+frame).join('/'):null;
+ let cache=settledPoses.get(scene);
+ if(settled&&cache?.has(poseKey))return cache.get(poseKey);
  const sampled=new Map(),materialColors=new Map(),patterns=new Map();
  for(const [name,frame=Infinity] of motions){
   const animation=scene.animations[key+'_'+name];
@@ -284,9 +308,20 @@ export function paintScene(ctx,key,bindings={},motions=[],parts={}){
    sampled.set(pane,o);
   }
  }
+ const pose={sampled,materialColors,patterns};
+ if(settled){
+  if(!cache){cache=new Map();settledPoses.set(scene,cache);}
+  cache.set(poseKey,pose);
+ }
+ return pose;
+}
+export function paintScene(ctx,key,bindings={},motions=[],parts={}){
+ const scene=scenes[key];if(!scene)return;
+ const {sampled,materialColors,patterns}=layoutPose(scene,key,motions);
  function visit(p,par){
   const o={...sampled.get(p.name),...bindings[p.name]};
   if(!(o.visible??(p.flags&1)))return;
+  if(!p.children.length && (p.type==='prt1'&&!parts[p.name]&&!o.image || p.type==='txt1'&&!o.text))return;
   if(p.material!==undefined)o.samplers=patterns.get(scene.materials[p.material].name);
   if(o.tint==null && p.material!==undefined){
    const animated=materialColors.get(scene.materials[p.material].name);
@@ -298,7 +333,10 @@ export function paintScene(ctx,key,bindings={},motions=[],parts={}){
   ctx.rotate(-(o[5]??t[5])*Math.PI/180);ctx.scale(o[6]??t[6],o[7]??t[7]);
   ctx.globalAlpha*=Math.max(0,Math.min(1,(o.alpha??p.alpha)/255));
   const x=-w*anchor[origin&3],y=-h*anchor[(origin>>2)&3];
-  if(p.type==='scr1'){ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();}
+  if(p.type==='scr1'){
+   if(o.bounds)o.bounds(ctx.getTransform(),x,y,w,h);
+   ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
+  }
   if(p.type==='pic1'){ctx.save();if(o.round){ctx.beginPath();ctx.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,Math.PI*2);ctx.clip();}paintPicture(ctx,p,scene,o,x,y,w,h);ctx.restore();}
   if(p.type==='wnd1')paintWindow(ctx,p,scene,x,y,w,h);
   if(p.type==='txt1'){ctx.save();paintText(ctx,p,scene,o,x,y,w,h);ctx.restore();}
@@ -310,6 +348,23 @@ export function paintScene(ctx,key,bindings={},motions=[],parts={}){
   ctx.restore();
  }
  visit(tree(scene));
+}
+const nativeButtonIcons=new Map();
+export function nativeButtonIcon(name){
+ if(!nativeButtonIcons.has(name)){
+  const task=(async()=>{
+   const key=name+'^u',rect=scenes.sys_padicon.sprites[key],source=scenes.sys_padicon.textures[key];
+   if(!rect||!source)throw new Error('Missing native controller glyph '+key);
+   bitmap(source);const image=images.get(source);
+   if(!image.complete)await image.decode();
+   if(!image.naturalWidth)throw new Error('Native controller glyph atlas failed to load');
+   const canvas=document.createElement('canvas');canvas.width=rect[2];canvas.height=rect[3];
+   canvas.getContext('2d').drawImage(image,rect[0],rect[1],rect[2],rect[3],0,0,rect[2],rect[3]);
+   return canvas.toDataURL('image/png');
+  })();
+  nativeButtonIcons.set(name,task);
+ }
+ return nativeButtonIcons.get(name);
 }
 const canvas=document.createElement('canvas');
 canvas.id='nativeHeader';canvas.setAttribute('aria-hidden','true');
@@ -326,47 +381,64 @@ function hudLayer(output){
    pen.setTransform(1,0,0,1,0,0);pen.clearRect(0,0,width,height);
    return pen;
   },
-  present(){
+  present(damage){
+   display.save();
+   if(damage){display.beginPath();display.rect(...damage);display.clip();}
    display.globalCompositeOperation='copy';
    display.drawImage(layer,0,0);
+   display.restore();
   }
  };
 }
 const headerLayer=hudLayer(canvas);
-let headerKey='';
-const seats=[[0,74,224,255],[188,43,41,255]];
+let headerKey='',headerStrokes=[],paintedWindAngle=null;
+const strokePanes=[];
+const seats=[[0,74,224,255],[188,43,41,255],[39,132,70,255],[218,154,36,255]];
 export function drawNativeHeader(data){
  lastHeader=data;const {hole,par,distance,wind,angle,players,specials}=data;
- const width=Math.round(innerWidth*devicePixelRatio),height=Math.round(innerHeight*devicePixelRatio);
- const key=JSON.stringify([width,height,revision,hole,par,distance,wind,Math.round(angle),players,specials]);
- if(key===headerKey)return;
- headerKey=key;
+ const {bufferWidth:width,bufferHeight:height}=gameFrame;
+ const key=JSON.stringify([width,height,gameFrame.revision,revision,hole,par,distance,wind,angle===null?null:Math.round(angle),specials,
+  players.map(p=>[p.seat,p.id,p.name,p.score,p.energy])]);
+ const strokes=players.map(p=>p.stroke);
+ const changed=strokes.flatMap((value,i)=>value===headerStrokes[i]?[]:[i]);
+ if(key===headerKey&&!changed.length)return;
+ const seat=key===headerKey&&paintedWindAngle===angle&&changed.length===1&&strokePanes[changed[0]]?changed[0]:null;
+ headerKey=key;headerStrokes=strokes;
+ if(seat===null)paintedWindAngle=angle;
  const scale=Math.min(width/1920,height/1080),offset=(height-scale*1080)/2;
  const strip=Math.ceil(offset+scale*168);
- if(canvas.width!==width || canvas.height!==strip){canvas.width=width;canvas.height=strip;canvas.style.height=strip/devicePixelRatio+'px';}
+ if(canvas.width!==width || canvas.height!==strip){canvas.width=width;canvas.height=strip;canvas.style.height=(strip/height*100)+'%';}
+ // A new stroke number changes only its clipped s_under pane, inside the
+ // player's scorecard. Replay that seat's original layers in order there.
  const ctx=headerLayer.begin(width,strip);
  ctx.setTransform(scale,0,0,scale,width/2,height/2);
  // Latin optical cell fit measured on the settled English HUD. Preserve the
  // native alignment and advances of the containing panes at other resolutions.
  const body={cellScale:.61,baselineShift:3.5};
- const parts={prt_glf_info_1s:[{t_info_00:{text:'Hole '+hole,cellScale:.70,advanceScale:1.18,baselineShift:4},t_info_01:{...body,text:'Par '+par},t_info_02:{...body,text:distance},t_info_03:{...body,text:wind},p_wind_arrow_00:{5:angle,visible:angle!==null}},[['open_info']]]};
+ const parts={};
+ if(seat===null)parts.prt_glf_info_1s=[{t_info_00:{text:'Hole '+hole,cellScale:.70,advanceScale:1.18,baselineShift:4},t_info_01:{...body,text:'Par '+par},t_info_02:{...body,text:distance},t_info_03:{...body,text:wind},p_wind_arrow_00:{5:angle,visible:angle!==null}},[['open_info']]];
  for(const [slot,p] of players.entries()){
-  const tint=seats[p.seat];
+  if(seat!==null&&seat!==slot)continue;
+  const tint=seats[p.seat]??seats[p.seat%seats.length];
   parts['prt_info_'+(slot+1)+'p']=[{
+   s_under:{bounds:(m,x,y,w,h)=>{
+    const left=Math.floor(m.a*x+m.e)-1,top=Math.floor(m.d*y+m.f)-1;
+    strokePanes[slot]=[left,top,Math.ceil(m.a*(x+w)+m.e)+1-left,Math.ceil(m.d*(y+h)+m.f)+1-top];
+   }},
    p_chara_icon:{src:'/shell/'+p.id+'.png'},p_bg_chara:{tint},p_bg_up:{tint},p_flag_icon:{visible:false},
    t_name:{...body,text:p.name,edgeInset:.38},t_info:{...body,text:'Stroke '+p.stroke,edgeInset:.47,baselineShift:5,tint:[90,90,95,255]},t_score:{text:p.score===0?'±0':p.score>0?'+'+p.score:String(p.score)}
   },[['open'],['pos_score_center']]];
   if(specials)parts['prt_gauge_'+(slot+1)+'p']=[{s_gauge:{8:p.energy*3.44},p_ball_edge:{round:true},p_bg_ball:{round:true},p_inball:{round:true}},[]];
  }
  paintScene(ctx,'glf_d_screen_4p',{},[['pos_1screen']],parts);
- headerLayer.present();
+ headerLayer.present(seat===null?null:strokePanes[seat]);
  document.querySelector('#play').classList.add('layoutHeader');
 }
 export function titlePrompt(button){
  const layout=scenes.m_title,p=layout.panes.find(p=>p.name==='t_start'),t=p.transform;
  const [w,h]=layout.size;
- Object.assign(button.style,{width:'min('+t[8]/w*100+'vw,'+t[8]/h*100+'vh)',
-  fontFamily:p.font.split('.')[0],fontWeight:'400',fontSize:'min('+p.metrics[1]/w*100+'vw,'+p.metrics[1]/h*100+'vh)'});
+ Object.assign(button.style,{width:'min('+t[8]/w*100+'cqw,'+t[8]/h*100+'cqh)',
+  fontFamily:p.font.split('.')[0],fontWeight:'400',fontSize:'min('+p.metrics[1]/w*100+'cqw,'+p.metrics[1]/h*100+'cqh)'});
  const anim=layout.animations.m_title_press_a,track=anim.tracks.find(t=>t[0]==='t_start');
  const frames=Array.from({length:anim.frames+1},(_,i)=>({opacity:trackValue(track[4],i,track[3])/255}));
  button.animate(frames,{duration:anim.frames*1000/60,iterations:anim.loop?Infinity:1});
@@ -376,30 +448,72 @@ const clubCanvas=document.createElement('canvas');
 clubCanvas.id='nativeClubs';clubCanvas.setAttribute('aria-hidden','true');
 document.querySelector('#play').append(clubCanvas);
 const clubLayer=hudLayer(clubCanvas);
+const clubOpen=scenes.prt_clubslot.animations.prt_clubslot_s_m;
+const clubRail=scenes.glf_clubslot;
+const slotPosition=name=>clubRail.panes.find(p=>p.name===name).transform;
+const openX=clubRail.animations.glf_clubslot_clubslot_open.tracks.find(t=>t[0]==='n_all'&&t[2]===0)[4].at(-1)[1];
+const railX=openX+slotPosition('slot_0')[0];
+const firstBelow=slotPosition('slot_0')[1]-slotPosition('slot_d1')[1];
+const clubStep=slotPosition('slot_d1')[1]-slotPosition('slot_d2')[1];
+const clubSpread=firstBelow-clubStep;
+const infoBelow=clubRail.animations.glf_clubslot_down_info_1.tracks.find(t=>t[0]==='slot_d1'&&t[2]===1)[4][0][1];
+const clubInfoSpread=-infoBelow-clubStep;
 let clubKey='';
+let previousClub=null,clubChangedAt=0,clubAnimation=0;
+function advanceClubFrame(){
+ clubAnimation=0;
+ drawNativeClubs(lastClubs);
+}
 export function drawNativeClubs(data){
+ const {items,selected,yard,icon}=data,{bufferWidth:w,bufferHeight:h}=gameFrame;
+ const now=performance.now();
+ if(!lastClubs||lastClubs.ball!==data.ball||lastClubs.turn!==data.turn)previousClub=null;
+ else if(lastClubs.selected!==selected){
+  previousClub=Math.abs(lastClubs.selected-selected)===1?lastClubs:null;
+  clubChangedAt=now;
+ }
  lastClubs=data;
- const {items,selected,yard,icon}=data,w=Math.round(innerWidth*devicePixelRatio),h=Math.round(innerHeight*devicePixelRatio);
- const key=[items.join('|'),selected,yard,icon,revision,w,h].join('/');
+ const duration=clubOpen.frames;
+ const frame=previousClub?Math.min(duration,Math.floor((now-clubChangedAt)*60/1000)):duration;
+ if(frame===duration)previousClub=null;
+ else if(!clubAnimation)clubAnimation=requestAnimationFrame(advanceClubFrame);
+ const key=[items.join('|'),selected,yard,icon,data.info,revision,gameFrame.revision,w,h,previousClub?.selected,frame].join('/');
  if(clubKey===key)return;
  clubKey=key;
  const scale=Math.min(w/1920,h/1080),width=Math.ceil(w/2-660*scale);
- if(clubCanvas.width!==width||clubCanvas.height!==h){clubCanvas.width=width;clubCanvas.height=h;clubCanvas.style.width=width/devicePixelRatio+'px';}
+ if(clubCanvas.width!==width||clubCanvas.height!==h){clubCanvas.width=width;clubCanvas.height=h;clubCanvas.style.width=(width/w*100)+'%';}
  const ctx=clubLayer.begin(width,h);
  ctx.setTransform(scale,0,0,scale,width-w/2,h/2);
 
- // Slot spacing and selected row sizes come from the part's rest poses. Align
- // the complete bag inside the safe area, including rows beyond its eight slots.
- const gap=42;
- let y=220-gap*selected;
+ // At 720p the normal 14-club bag starts at y=224 on the Bonny tee and
+ // approach. The screen's recovered part spacing moves the two adjacent slots
+ // 32 design units as the small/medium transition opens or closes a card.
+ const firstCenter=-156;
+ const buttons=document.getElementById('clubList').children;
  for(let i=0;i<items.length;i++){
-  const diff=i-selected,number=Math.abs(diff);
-  const b={t_name:{text:items[i]},p_clubicon:{visible:!!icon,src:icon,mask:true,tint:clubMaskInk},t_yard:{text:yard,tint:[4,4,10,255]},p_efficon:{visible:false}};
-  // The part array is a recycled list. Native names cover eight rows per side.
-  // Project additional rows with the same recovered small-slot geometry.
-  const offset=diff===0?0:-Math.sign(diff)*(74+gap*(number-1));
-  ctx.save();ctx.translate(822+43,-(-60+y+offset));
-  paintScene(ctx,'prt_clubslot',b,[[diff===0?'l_wait':'s_wait']]);
+  const closing=i===previousClub?.selected;
+  const detail=closing?previousClub:data;
+  let spread=Math.sign(i-selected)*(data.info?clubInfoSpread:clubSpread);
+  if(previousClub){
+   const oldSpread=Math.sign(i-previousClub.selected)*(previousClub.info?clubInfoSpread:clubSpread);
+   spread+=(oldSpread-spread)*(1-frame/duration);
+  }
+  const b={
+   p_topslot:{hit:buttons[i],hitOffsetX:w-width},
+   t_name:{text:items[i],baselineShift:4.5,edgeInset:.5},
+   p_underslot:{visible:i===selected||closing},n_under:{visible:i===selected||closing},
+   p_clubicon:{visible:!!detail.icon,src:detail.icon,mask:true,tint:clubMaskInk},
+   t_yard:{text:detail.yard,tint:clubMaskInk,advanceScale:.9,edgeInset:.85,baselineShift:1.5},
+   t_info:{text:detail.info && (i===selected||closing)?': Club Info':'',leadingIcon:'icon_minus',outline:4.5,cellScale:.75,advanceScale:.95,baselineShift:3,
+    hit:i===selected?data.infoButton:null,hitOffsetX:w-width},
+   p_efficon:{visible:false}
+  };
+  // Sampling the transition at its declared end retains top_slot_04. The
+  // standalone wait pose has no texture key and would fall back to slot_00.
+  const expand=detail.info?'s_l':'s_m';
+  const motion=i===selected?[expand,frame]:closing?[expand,duration-frame]:['s_wait'];
+  ctx.save();ctx.translate(railX,firstCenter+i*clubStep+spread);
+  paintScene(ctx,'prt_clubslot',b,[motion]);
   ctx.restore();
  }
  clubLayer.present();
@@ -408,24 +522,55 @@ export function drawNativeClubs(data){
 function canvasFor(node,id){
  let surface=node.querySelector('canvas');
  if(!surface){surface=document.createElement('canvas');surface.id=id;surface.setAttribute('aria-hidden','true');node.append(surface);}
- const w=Math.round(innerWidth*devicePixelRatio),h=Math.round(innerHeight*devicePixelRatio);
+ const {bufferWidth:w,bufferHeight:h}=gameFrame;
  if(surface.width!==w || surface.height!==h){surface.width=w;surface.height=h;}
  const ctx=surface.getContext('2d');
  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,w,h);
  const scale=Math.min(w/1920,h/1080);ctx.setTransform(scale,0,0,scale,w/2,h/2);
  return ctx;
 }
+export function clubInfoPanel(holder,data,changeButton){
+ const opened=performance.now(),layout='glf_club_pop';
+ const scene=scenes[layout],duration=scene.animations.glf_club_pop_open.frames;
+ const heading=scene.panes.find(p=>p.name==='t_club'),subheading=scene.panes.find(p=>p.name==='t_club_mini');
+ const gap=scene.panes.find(p=>p.name==='a_top').spacing;
+ const bindings={t_club:{text:data.abbreviation},t_club_mini:{text:data.name},
+  t_info:{text:': Change Distance',leadingIcon:'nx_y',hit:changeButton}};
+ data.rows.forEach(([label,range],i)=>{
+  const suffix=String(i).padStart(2,'0');
+  bindings['t_putt_'+suffix]={text:label};
+  bindings['t_length_'+suffix]={text:range};
+ });
+ const draw=()=>{
+  const frame=Math.min(duration,(performance.now()-opened)*.06);
+  const ctx=canvasFor(holder,'nativeClubInfo');
+  // The two children of a_top move with the localized abbreviation width.
+  ctx.font=heading.metrics[1]*.84+'px '+heading.font.split('.')[0];
+  const start=scene.panes[heading.parent].transform[0]+heading.transform[0];
+  bindings.n_txt_club_mini={0:start+measureLabel(ctx,data.abbreviation).width+gap-subheading.transform[0]+subheading.transform[8]/2};
+  paintScene(ctx,layout,bindings,[['con_'+data.rows.length],['open',frame]],{
+   prt_club_pop:[{},[[data.family]]]
+  });
+ };
+ const animate=now=>{
+  if(!menuSurfaces.has(holder))return;
+  draw();
+  if((now-opened)*.06<duration)requestAnimationFrame(animate);
+ };
+ menuSurfaces.set(holder,draw);animate(opened);
+}
 let finderKey='';
-export function renderFinder(value){
- lastFinder=value;const key=[value,revision,innerWidth,innerHeight].join('/');
+export function renderFinder(value,zoom=lastFinderZoom){
+ lastFinder=value;lastFinderZoom=!!zoom;const key=[value,lastFinderZoom,revision,gameFrame.revision].join('/');
  if(key===finderKey)return;
  finderKey=key;
  const node=document.getElementById('finderHud'),ctx=canvasFor(node,'nativeFinder');
+ node.setAttribute('aria-label',lastFinderZoom?'Range finder topography':'Range finder elevation');
  const [distance='',unit='',arrow='',height='']=value.trim().split(/\s+/);
  paintScene(ctx,'glf_rangefinder',{
   t_length:{text:'Distance'},t_l_num:{text:distance},t_yard:{text:unit},t_height:{text:'Elevation'},t_h_num:{text:arrow+' '+height},
-  n_graph:{visible:false},n_arrow:{visible:false},n_operation:{visible:false}
- },[['default']]);
+  n_graph:{visible:true},n_arrow:{visible:false},n_operation:{visible:false}
+ },[[lastFinderZoom?'zoom':'default']]);
 }
 let eventId=0;
 export function playLayoutEvent(scene,track,bindings,extra=[]){
@@ -447,23 +592,24 @@ export function nativeGuide(button){
  const [w,h]=s.size,t=p.transform;
  button.classList.add('nativeGuide');
  Object.assign(button.style,{bottom:((h/2+t[1])/h*100)+'%',right:((w/2-t[0])/w*100)+'%',
- fontFamily:p.font.split('.')[0],fontWeight:'400',fontSize:(p.metrics[1]*.76/h*100)+'vh'});
+ fontFamily:p.font.split('.')[0],fontWeight:'400',fontSize:(p.metrics[1]*.76/h*100)+'cqh'});
 }
 
 export function mainMenuPanels(page,actions){
  const host=document.createElement('div');host.className='menuLayout';page.prepend(host);
- const movie=document.createElement('video');movie.loop=true;movie.muted=true;movie.playsInline=true;
- movie.src='/shell/panel-match.webm';movie.play().catch(()=>{});
- const base=scenes.m_topmenu;
- const src=(key)=>'/shell/panel-'+key+'.png';
+ const movies={};
+ for(const [name,art] of Object.entries(mainMenuArt)){
+  const movie=movies[name]=document.createElement('video');movie.loop=true;movie.muted=true;movie.playsInline=true;
+  movie.src=art.movie;movie.play().catch(()=>{});
+ }
  const row=(label,button,media,art)=>[{
-  p_panel:{hit:button},p_movie:media,p_illust:art,
+  p_panel:{hit:button},p_movie:{video:media},p_illust:{src:art},
   p_icon:{visible:false},t_index:{text:label,cellScale:.76}
- },[button && button===focus?['request_focus',(nowFrame-focusAt)*.06]:['unfocus']]];
+ },[button===focus?['request_focus',(nowFrame-focusAt)*.06]:['unfocus']]];
  const start=performance.now();let last=-1,focus,focusAt=start,nowFrame=start;
  function frame(now){
   if(!page.contains(host)){
-   movie.pause();movie.removeAttribute('src');movie.load();
+   for(const movie of Object.values(movies)){movie.pause();movie.removeAttribute('src');movie.load();}
    return;
   }
   // Source VP9 panels advance at video cadence. Navigation focus redraws immediately.
@@ -471,15 +617,15 @@ export function mainMenuPanels(page,actions){
   if(last!==i||focus!==document.activeElement){
    if(focus!==document.activeElement)focusAt=now;
    last=i;nowFrame=now;focus=document.activeElement;const ctx=canvasFor(host,'nativeMainMenu');
-   const play=base.panes.find(p=>p.name==='prt_panel_l_00');
-   const options=base.panes.find(p=>p.name==='prt_button_r_01');
-   const height=part=>scenes[part].panes.find(p=>p.name==='p_panel').transform[9];
-   const gap=48,playHeight=height(play.part),optionHeight=height(options.part);
-   ctx.save();ctx.translate(0,17-(optionHeight+gap)/2);
-   paintScene(ctx,play.part,...row('Play Golf',actions[0],{video:movie,src:src('match')},{src:src('match_illust')}));
-   ctx.restore();ctx.save();ctx.translate(11,(playHeight+gap)/2);
-   paintScene(ctx,options.part,...row('Options',actions[1]));ctx.restore();
-
+   const [play,online,options]=actions;
+   const panels={
+    prt_panel_l_00:row('Play Golf',play,movies.play,mainMenuArt.play.illustration),
+    prt_panel_l_01:row('Online Multiplayer',online,movies.online,mainMenuArt.online.illustration),
+    prt_button_r_01:[{p_panel:{hit:options},t_index:{text:'Options',cellScale:.76}},[options===focus?['request_focus',(now-focusAt)*.06]:['unfocus']]],
+    prt_btnGuide:[{t_btn_guide:{0:900,align:0,text:'− / +  Change Controllers     Ⓑ  Back     Ⓐ  OK',cellScale:.76,tint:[255,255,255,255]}},[['normal']]]
+   };
+   const hide={};for(const name of ['prt_panel_r_00','prt_panel_r_01','prt_button_r_00','prt_button_r_02'])hide[name]={visible:false};
+   paintScene(ctx,'m_topmenu',{p_movie:{video:document.querySelector('#panorama')},...hide},[['open',(now-start)*.06]],panels);
   }
   requestAnimationFrame(frame);
  }
@@ -747,18 +893,34 @@ export function courseSelector(page,choices,preview,names,ids){
  animate();
 }
 
-let pinAppearance='',pinLeft;
+let pinAppearance='',pinLeft,pinBelowHeader;
+const headerPanes=scenes.glf_d_screen_4p.panes;
+const pane=(panes,name)=>panes.find(p=>p.name===name).transform;
+const seatRight=[1,2,3,4].map(seat=>{
+ const [seatX]=pane(headerPanes,'n_info_'+seat+'p');
+ const [gaugeX]=pane(headerPanes,'prt_gauge_'+seat+'p');
+ const ball=pane(scenes.prt_sp_gauge.panes,'p_ball_edge');
+ return 960+seatX+gaugeX+ball[0]+ball[8]/2;
+});
 let guideViewport;
 function sizePinGuide(){
- guideViewport={width:innerWidth,scale:Math.min(innerWidth/1920,innerHeight/1080),dpr:devicePixelRatio};
+ guideViewport={width:gameFrame.width,scale:Math.min(gameFrame.width/1920,gameFrame.height/1080),dpr:gameFrame.ratio};
  pinAppearance='';
 }
-sizePinGuide();window.addEventListener('resize',sizePinGuide);
+sizePinGuide();
 export function drawPinGuide(screenX,height){
  const canvas=document.getElementById('pinDirection');
  const {width,scale,dpr}=guideViewport;
  const px=Math.round(screenX*width);
  if(px!==pinLeft){canvas.style.left=px+'px';pinLeft=px;}
+ // A Bonny solo tee leaves the centre of the top edge free. With two or
+ // more scorecards the native flag clears their energy gauges.
+ const count=lastHeader?.players.length??1;
+ const below=screenX*1920-12<=seatRight[count-1];
+ if(below!==pinBelowHeader){
+  canvas.style.top=below?'13.65%':'';
+  pinBelowHeader=below;
+ }
  // The source has three elevation strengths. Only the single-arrow drive
  // has a registered height, so retain one direction cue on other slopes.
  const direction=Math.abs(height)<1?'none':height>0?'up_1':'down_1';
@@ -780,7 +942,7 @@ const carryCanvas=document.createElement('canvas');
 carryCanvas.id='nativeCarry';carryCanvas.setAttribute('aria-hidden','true');
 document.getElementById('shotTravel').append(carryCanvas);
 export function drawTravel({putt,carry,run,fraction,runFraction,landed}){
- const ctx=carryCanvas.getContext('2d'),scale=Math.min(innerWidth/1920,innerHeight/1080)*devicePixelRatio;
+ const ctx=carryCanvas.getContext('2d'),scale=Math.min(gameFrame.bufferWidth/1920,gameFrame.bufferHeight/1080);
  const w=Math.ceil(390*scale),h=Math.ceil(160*scale);
  if(carryCanvas.width!==w || carryCanvas.height!==h){carryCanvas.width=w;carryCanvas.height=h;}
  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,w,h);ctx.setTransform(scale,0,0,scale,w/2,110*scale);
@@ -797,5 +959,11 @@ export function drawTravel({putt,carry,run,fraction,runFraction,landed}){
  });
 }
 
-addEventListener('resize',drawMenuSurfaces);
+onGameResize(()=>{
+ sizePinGuide();
+ if(lastHeader)drawNativeHeader(lastHeader);
+ if(lastClubs)drawNativeClubs(lastClubs);
+ if(lastFinder)renderFinder(lastFinder,lastFinderZoom);
+ drawMenuSurfaces();
+});
 document.addEventListener('focusin',()=>{if(document.querySelector('#console:is([data-state=settings],[data-state=pause])'))drawMenuSurfaces();});

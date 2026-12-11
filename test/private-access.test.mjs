@@ -28,82 +28,105 @@ test('compressed-only terrain preserves identity, byte ranges and representation
 
 import {build as bundle} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
-import {canonicalIP,clientAddress,networkRole} from '../private-access.mjs';
+import {cleanName,normalizeRoom,roomName} from '../private-access.mjs';
 import {GolfRoom} from '../game-worker.mjs';
+import {initialRound} from '../room.mjs';
 import {shotCommand} from '../app/round_state.mjs';
 import {createHash} from 'node:crypto';
+import hole from '../hole.json' with {type:'json'};
 
-const bindings={MULTIPLAYER_HOST_IPS:'192.0.2.10, 2001:db8::10',MULTIPLAYER_GUEST_IPS:'159.196.107.59'};
-const host='192.0.2.10',guest='159.196.107.59',outsider='192.0.2.99';
-test('direct Cloudflare addresses, exact lists, forwarding and configuration failure',()=>{
- const peer=headers=>clientAddress(new Request('https://game.test/',{headers}));
- const addr=(ip,extra={})=>peer({'cf-connecting-ip':ip,...extra});
- assert.equal(networkRole(addr(guest),bindings),'guest');assert.equal(networkRole(addr(host),bindings),'host');
- assert.equal(networkRole(addr('2001:0db8:0000::0010'),bindings),'host');
- assert.equal(networkRole(addr('2001:db8::11'),bindings),null);
- assert.equal(networkRole(addr('240.0.0.9',{'cf-connecting-ipv6':'2001:db8::10'}),bindings),'host');
- assert.equal(addr('240.0.0.9'),null);
- assert.equal(addr('2a06:98c0:3600::103'),null);assert.equal(addr(host,{'cf-worker':'third-party.example'}),null);
- assert.equal(peer({'x-forwarded-for':host,'x-real-ip':host}),null);
- assert.equal(networkRole(addr(outsider,{'cf-connecting-ipv6':'2001:db8::10'}),bindings),null);
- for(const invalid of ['','127.01.0.1','1.2.3.999','1.2.3.4/24','1.2.3.4:80','[::1]','fe80::1%en0'])assert.equal(canonicalIP(invalid),null);
- for(const bad of ['',guest,host+',','malformed'])assert.equal(networkRole(guest,{...bindings,MULTIPLAYER_HOST_IPS:bad}),null);
+test('room and display names have bounded, distinct identities',()=>{
+ assert.equal(normalizeRoom(' Sunny  Pine-K3AZ '),'sunny-pine-k3az');
+ assert.equal(normalizeRoom('a/b'),null);assert.equal(cleanName('  楓\u0000  '),'楓');assert.equal(cleanName('a'.repeat(25)),null);
+ assert.equal(new Set(Array.from({length:100},roomName)).size,100);
 });
-
-test('workerd sessions bind to the allowed network and an atomic seat through reconnect',async()=>{
- const bundled=await bundle({entryPoints:[new URL('../game-worker.mjs',import.meta.url).pathname],format:'esm',bundle:true,write:false});
- const opts={name:'network-rooms',cf:false,modules:true,script:bundled.outputFiles[0].text,compatibilityDate:'2026-12-09',bindings,
- durableObjects:{ROOMS:{className:'GolfRoom',useSQLite:true}}};
- const mf=new Miniflare(convertV4MiniflareOptions(opts)),origin='https://fixture.local';
- const req=(ip,p,method='POST',cookie='',extra={})=>mf.dispatchFetch(origin+p,{method,headers:{Origin:origin,...(ip?{'cf-connecting-ip':ip}:{}),Cookie:cookie,...extra}});
- async function grant(ip){const r=await req(ip,'/api/admit');assert.equal(r.status,200);const value=r.headers.get('set-cookie');assert.match(value,/^golf_network_seat=[a-f0-9]{48};.*HttpOnly; Secure; SameSite=Strict/);return value.split(';')[0];}
- const socket=(ip,path,cookie,version=build.version)=>req(ip,path+'?v='+version,'GET',cookie,{Upgrade:'websocket'});
- const watchers=[];
- async function listen(ip,path,cookie){
-  const r=await socket(ip,path,cookie);assert.equal(r.status,101);const ws=r.webSocket,events=[];
-  ws.addEventListener('message',e=>events.push(JSON.parse(e.data)));ws.accept();watchers.push(ws);
-  return {ws,send:m=>ws.send(JSON.stringify({epoch:0,...m})),async next(match){for(let i=0;i<150;i++){const j=events.findIndex(match);if(j>=0)return events.splice(j,1)[0];await new Promise(r=>setTimeout(r,20));}throw Error('Expected room event');}};
+test('disagreement expires without strokes and a disconnected resolver can be replaced',()=>{
+ const object=Object.create(GolfRoom.prototype);
+ object.data={members:[{id:'a',online:true},{id:'b',online:true},{id:'c',online:true}],hostId:'a',phase:'playing',
+  round:initialRound(['mario','luigi','peach']),holes:[hole]};
+ object.connected=m=>m.online&&!m.withdrawn;
+ const d=object.data,command=shotCommand(d.round,{aim:1,club:'driver',power:.72,loft:0,spin:0,shape:0});
+ const initial={...d.round.players[0].ball,mode:'rest'},other={...initial,x:initial.x+2};
+ d.pending={command,reports:[initial,other,null],resolver:0,deadline:48000,confirmAt:null};
+ object.settle(1000);assert.equal(d.pending.disputed,true);assert.equal(d.pending.confirmAt,null);
+ object.settle(47999);assert.equal(d.phase,'playing');assert.deepEqual(d.round.players.map(p=>p.strokes),[0,0,0]);
+ object.settle(48000);assert.equal(d.phase,'results');assert.equal(d.pending,null);
+ assert.match(d.endReason,/disagreed/);assert.equal(d.round.sequence,0);
+ d.phase='playing';d.round.phase='ready';d.members[0].online=false;
+ d.pending={command,reports:[null,other,other],resolver:0,deadline:98000,confirmAt:null};
+ object.settle(50000);assert.equal(d.lastResult.resolver,1);assert.equal(d.lastResult.corroborated,true);
+ assert.equal(d.round.sequence,1);assert.deepEqual(d.round.players.map(p=>p.strokes),[1,0,0]);
+});
+test('named rooms isolate origins, retain seats, and settle one shot for four people in workerd',async()=>{
+ const origin='https://golf.test',sockets=[];
+ const course={tee:Array(90).fill({position:hole.tee}),cup:Array(72).fill({position:hole.cup}),pars:Array(18).fill(4)};
+ const bytes=JSON.stringify(course),key='m15/'+createHash('sha256').update(bytes).digest('hex');
+ const url='/assets/game_terrain_library/course01/course.json';
+ const fixture={...build,routes:{...build.routes,[url]:[key,Buffer.byteLength(bytes),'application/json']}};
+ const bundled=await bundle({entryPoints:[new URL('../game-worker.mjs',import.meta.url).pathname],format:'esm',bundle:true,write:false,
+  plugins:[{name:'test-course',setup(b){b.onLoad({filter:/routes\.json$/},()=>({contents:JSON.stringify(fixture),loader:'json'}));}}]});
+ const mf=new Miniflare(convertV4MiniflareOptions({name:'public-rooms',cf:false,modules:true,script:bundled.outputFiles[0].text,
+  compatibilityDate:'2026-12-09',durableObjects:{ROOMS:{className:'GolfRoom',useSQLite:true}},r2Buckets:['ASSETS_BUCKET']}));
+ const req=(path,cookie='',body={},extra={})=>mf.dispatchFetch(origin+path,{method:'POST',headers:{Origin:origin,Cookie:cookie,...extra},body:JSON.stringify(body)});
+ const session=async name=>{const r=await req('/api/session','',{displayName:name});assert.equal(r.status,200);assert.equal((await r.json()).displayName,name);
+  const c=r.headers.get('set-cookie');assert.match(c,/^golf_participant=[a-f0-9]{48};.*HttpOnly; Secure; SameSite=Strict/);return c.split(';')[0];};
+ const wsResponse=(name,cookie,version=build.version,extra={})=>mf.dispatchFetch(origin+'/api/rooms/'+name+'/socket?v='+version,
+  {headers:{Origin:origin,Cookie:cookie,Upgrade:'websocket',...extra}});
+ async function connect(name,cookie,headers={}){
+  const r=await wsResponse(name,cookie,build.version,headers);assert.equal(r.status,101);const ws=r.webSocket,events=[];let recent;
+  ws.addEventListener('message',e=>{const m=JSON.parse(e.data);events.push(m);if(m.type==='state')recent=m;});ws.accept();sockets.push(ws);
+  const peer={ws,send:(type,fields={})=>ws.send(JSON.stringify({type,epoch:recent?.epoch??0,...fields})),
+   async next(matches){for(let i=0;i<650;i++){const j=events.findIndex(matches);if(j>=0)return events.splice(j,1)[0];await new Promise(done=>setTimeout(done,15));}
+    throw Error('Missing room update '+JSON.stringify(recent));}};
+  await peer.next(m=>m.type==='state');return peer;
  }
  try{
-  for(const peer of [null,outsider,'2001:db8::20'])assert.equal((await req(peer,'/api/admit')).status,403);
-  assert.equal((await req(guest,'/api/admit','POST','',{Origin:'https://other.example'})).status,403);
-  assert.equal((await req(guest,'/api/access')).status,404);
-  assert.equal((await req(outsider,'/api/release','GET')).status,200);
-  assert.equal((await req(outsider,'/api/network','GET')).headers.get('cache-control'),'private, no-store');
-  const owner=await grant(host),g1=await grant(guest),g2=await grant(guest);
-  assert.equal((await req(host,'/api/admit','POST',owner)).headers.get('set-cookie'),null);
-  assert.equal((await req(guest,'/api/active','POST','golf_access=legacy')).status,401);
-  assert.equal((await req(guest,'/api/rooms','POST',g1)).status,403);assert.equal((await req(guest,'/api/rooms/close','POST',g1)).status,403);
-  assert.equal((await (await req(guest,'/api/active','POST',g1)).json()).waiting,true);
-  const opened=await req(host,'/api/rooms','POST',owner);assert.equal(opened.status,201);
-  const id=(await opened.json()).id,path='/api/rooms/'+id+'/socket';
-  const joined=await Promise.all([g1,g2].map(c=>req(guest,'/api/active','POST',c)));
-  assert.deepEqual(joined.map(r=>r.status).sort(),[200,409]);const seat=[g1,g2][joined.findIndex(r=>r.ok)];
-  assert.equal((await(await req(guest,'/api/active','POST',seat)).json()).id,id);
-  assert.equal((await req(host,'/api/rooms','POST',await grant(host))).status,409);
-  assert.equal((await socket(outsider,path,seat)).status,403);assert.equal((await socket(host,path,seat)).status,401);assert.equal((await socket(guest,path,seat,'stale')).status,403);
-  const a=await listen(host,path,owner),b=await listen(guest,path,seat);
-  a.send({type:'ready',golfer:'mario'});b.send({type:'ready',golfer:'luigi'});
-  const round=(await a.next(e=>e.round?.phase==='ready')).round;
+  await (await mf.getR2Bucket('ASSETS_BUCKET')).put(key,bytes);
+  assert.equal((await req('/api/session','',{displayName:'Ada'},{Origin:'https://elsewhere.test'})).status,403);
+  assert.equal((await req('/api/rooms','',{version:build.version})).status,401);
+  const [host,guest,third,fourth,fifth,other]=await Promise.all(['楓','Taylor','Taylor','Luca','Kat','Mia'].map(session));
+  const create=await req('/api/rooms',host,{version:build.version});assert.equal(create.status,201);const {id}=await create.json();
+  assert.equal((await(await req('/api/rooms',host,{version:build.version})).json()).id,id);
+  const second=(await(await req('/api/rooms',other,{version:build.version})).json()).id;assert.notEqual(second,id);
+  const path='/api/rooms/'+id,join=token=>req(path+'/join',token,{version:build.version});
+  assert.equal((await join(guest)).status,200);assert.equal((await join(third)).status,200);
+  const claims=await Promise.all([join(fourth),join(fifth)]);assert.deepEqual(claims.map(r=>r.status).sort(),[200,409]);
+  const last=claims[0].ok?fourth:fifth,denied=claims[0].ok?fifth:fourth;
+  assert.equal((await wsResponse(id,denied)).status,403);
+  assert.equal((await wsResponse(id,guest,'old')).status,409);
+  assert.equal((await req(path+'/close',guest)).status,403);
+  const a=await connect(id,host);a.send('start');await a.next(m=>m.type==='error');
+  const b=await connect(id,guest),c=await connect(id,third),d=await connect(id,last);
+  b.send('start');await b.next(m=>m.type==='error');
+  a.send('rules',{rules:{holes:3}});await a.next(m=>m.rules?.holes===3);
+  d.send('select',{golfer:'waluigi'});await a.next(m=>m.golfers?.includes('waluigi'));
+  a.send('start');const loading=await a.next(m=>m.phase==='loading');
+  assert.equal(loading.round.players.length,4);assert.equal(loading.round.firstHole,0);assert.equal(loading.round.lastHole,2);
+  assert.ok(loading.online.every(Boolean));assert.deepEqual(loading.ready,[false,false,false,false]);
+  const acks={version:build.version,assetVersion:loading.assetVersion,epoch:loading.epoch};
+  b.send('loaded',{...acks,version:'old'});await b.next(m=>m.type==='error');
+  for(const p of [a,b,c,d])p.send('loaded',acks);
+  const state=await a.next(m=>m.phase==='playing'),round=state.round;
   const command=shotCommand(round,{aim:1,club:'driver',power:.75,shape:0,loft:0,spin:0});
-  b.send({type:'shot',command});await b.next(e=>e.type==='error');
-  a.send({type:'shot',command});await a.next(e=>!!e.pending);
-  a.send({type:'shot',command});await a.next(e=>e.type==='error');
-  b.ws.close(1000,'Reload');const rejoined=await listen(guest,path,seat);
-  assert.equal((await rejoined.next(e=>e.type==='state')).seat,1);
-  assert.equal((await req(guest,'/api/logout','POST',seat)).status,200);
-  assert.equal((await req(guest,'/api/active','POST',seat)).status,401);
-  assert.equal((await req(host,'/api/rooms/close','POST',owner)).status,200);
-  assert.equal((await(await req(guest,'/api/active','POST',await grant(guest))).json()).waiting,true);
-  const ns=await mf.getDurableObjectNamespace('ROOMS'),sid=createHash('sha256').update(owner.split('=')[1]).digest('hex');
-  const stub=ns.get(ns.idFromName('network-session-v1:'+sid));
-  await stub.fetch('https://private/issue',{method:'POST',body:JSON.stringify({role:'host',peer:host,expires:Date.now()-1000})});
-  assert.equal((await req(host,'/api/rooms','POST',owner)).status,401);
- }finally{for(const ws of watchers)try{ws.close();}catch{}await mf.dispose();}
-});
-
-test('an established socket must renew its edge admission within five minutes',async()=>{
- let closed;const s={deserializeAttachment:()=>({seat:0,renewAt:Date.now()-1}),close:(code,reason)=>{closed={code,reason};}};
- await GolfRoom.prototype.message.call({data:{}},s,'{}');
- assert.deepEqual(closed,{code:1000,reason:'Recheck network'});
+  b.send('shot',{command,epoch:state.epoch});await b.next(m=>m.type==='error');
+  a.send('shot',{command});await a.next(m=>!!m.pending);
+  a.send('shot',{command});await a.next(m=>!!m.pending);
+  const rejoined=await connect(id,guest,{'cf-connecting-ip':'2001:db8::5'});
+  assert.equal((await(await req('/api/session',guest,{displayName:'Taylor'},{'cf-connecting-ip':'192.0.2.10'})).json()).room,id);
+  const settled={sequence:command.sequence,result:{...round.players[0].ball,mode:'rest',z:round.players[0].ball.z-15}};
+  a.send('settled',settled);rejoined.send('settled',{...settled,epoch:state.epoch});
+  const next=await a.next(m=>m.round?.sequence===1);
+  assert.equal(next.round.active,1);assert.deepEqual(next.round.players.map(p=>p.strokes),[1,0,0,0]);assert.equal(next.lastResult.corroborated,true);
+  a.send('shot',{command});assert.equal((await a.next(m=>m.round?.sequence===1)).pending,null);
+  const nextCommand=shotCommand(next.round,{aim:1,club:'driver',power:.72,shape:0,loft:0,spin:0});
+  rejoined.send('shot',{command:nextCommand});await a.next(m=>m.pending?.sequence===1);
+  a.send('settled',{sequence:1,result:{...next.round.players[1].ball,mode:'rest'}});
+  const soloReport=await a.next(m=>m.round?.sequence===2);
+  assert.equal(soloReport.lastResult.resolver,0);assert.equal(soloReport.lastResult.corroborated,false);
+  assert.equal((await req('/api/rooms/'+second+'/close',other)).status,200);
+  assert.equal((await req(path+'/leave',host)).status,200);
+  const transferred=await rejoined.next(m=>m.host===1&&m.participants[0].withdrawn);assert.equal(transferred.round.players[0].withdrawn,true);
+  assert.equal((await req(path+'/close',guest)).status,200);
+  assert.equal((await(await req('/api/session',third,{displayName:'Taylor'})).json()).room,null);
+ }finally{for(const s of sockets)try{s.close();}catch{}await mf.dispose();}
 });

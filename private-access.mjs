@@ -1,69 +1,113 @@
 import {digest,token} from './room.mjs';
 
-const week=7*86400000;
-const cookieName='golf_network_seat';
-const flags='; Path=/; HttpOnly; Secure; SameSite=Strict';
-export const clearCookie=cookieName+'=; Max-Age=0'+flags;
-const object=(env,name)=>env.ROOMS.get(env.ROOMS.idFromName(name));
-export const activeRoom=(env,version)=>object(env,'network-room-v1:'+version);
-const sessionStore=(env,sid)=>object(env,'network-session-v1:'+sid);
-const internal=(stub,path,data)=>stub.fetch('https://private/'+path,{method:'POST',body:JSON.stringify(data)});
-
-export function canonicalIP(value){
- if(typeof value!=='string'||!value)return null;
- if(/^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}$/.test(value)){
-  return value.split('.').every(n=>Number(n)<=255)?value:null;
- }
- if(!value.includes(':')||!/^[0-9A-Fa-f:.]+$/.test(value))return null;
- try{return new URL('http://['+value+']/').hostname.slice(1,-1);}catch{return null;}
+const cookieName='golf_participant',week=7*86400000;
+export const protocol=1;
+const adjectives=['amber','brisk','bright','calm','clear','cool','crisp','dawn','gold','green','happy','hazy','misty','quiet','rosy','sunny'];
+const nouns=['bay','birch','brook','cedar','cliff','cloud','dune','fern','glen','grove','hill','lake','maple','palm','pine','ridge'];
+const alphabet='abcdefghjkmnpqrstuvwxyz23456789';
+export function roomName(){
+ const r=crypto.getRandomValues(new Uint8Array(6));
+ return adjectives[r[0]%adjectives.length]+'-'+nouns[r[1]%nouns.length]+'-'+Array.from(r.subarray(2),n=>alphabet[n%alphabet.length]).join('');
 }
-function addresses(value){
+export function normalizeRoom(value){
+ if(typeof value!=='string'||value.length>60)return null;
+ const name=value.trim().toLowerCase().replace(/[\s-]+/g,'-');
+ return /^[a-z]{2,12}-[a-z]{2,12}-[a-z2-9]{4}$/.test(name)?name:null;
+}
+export function cleanName(value){
  if(typeof value!=='string')return null;
- const entries=value.split(',').map(v=>canonicalIP(v.trim()));
- return entries.every(Boolean)?new Set(entries):null;
+ const name=value.normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').trim();
+ return [...name].length>=1&&[...name].length<=24?name:null;
 }
-export function networkRole(address,env){
- const hosts=addresses(env.MULTIPLAYER_HOST_IPS),guests=addresses(env.MULTIPLAYER_GUEST_IPS);
- if(!hosts||!guests||[...guests].some(ip=>hosts.has(ip)))return null;
- return hosts.has(address)?'host':guests.has(address)?'guest':null;
+export const json=(value,status=200,headers={})=>Response.json(value,{status,headers:{'cache-control':'private, no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff',...headers}});
+export const fail=(message,status=400)=>json({error:message},status);
+const object=(env,name)=>env.ROOMS.get(env.ROOMS.idFromName(name));
+export const roomObject=(env,name)=>object(env,'standard-room-v1:'+name);
+const sessionObject=(env,sid)=>object(env,'participant-v1:'+sid);
+export const call=(stub,path,data)=>stub.fetch('https://internal/'+path,{method:'POST',body:JSON.stringify(data)});
+const flags='; Path=/; HttpOnly; Secure; SameSite=Strict';
+const cookieValue=req=>(req.headers.get('cookie')||'').split(/;\s*/).find(p=>p.startsWith(cookieName+'='))?.slice(cookieName.length+1);
+async function readBody(req){
+ if(Number(req.headers.get('content-length'))>1024)throw Error();
+ const reader=req.body?.getReader();if(!reader)return {};
+ const decoder=new TextDecoder(),parts=[];let n=0;
+ for(;;){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>1024){await reader.cancel();throw Error();}parts.push(decoder.decode(value,{stream:true}));}
+ const text=parts.join('')+decoder.decode();const parsed=text?JSON.parse(text):{};
+ if(!parsed||Array.isArray(parsed)||typeof parsed!=='object')throw Error();return parsed;
 }
-export function clientAddress(req){
- if(req.headers.has('cf-worker'))return null;
- const peer=canonicalIP(req.headers.get('cf-connecting-ip'));
- if(!peer||peer==='2a06:98c0:3600::103')return null;
- if(peer.includes('.')&&Number(peer.split('.')[0])>=240){
-  const v6=canonicalIP(req.headers.get('cf-connecting-ipv6'));
-  return v6?.includes(':')&&v6!=='2a06:98c0:3600::103'?v6:null;
+export async function publicMultiplayer(req,env,u,build){
+ const p=u.pathname,member=/^\/api\/rooms\/([^/]+)\/(join|socket|leave|close)$/.exec(p);
+ if(p!=='/api/session'&&p!=='/api/rooms'&&!member)return fail('Unknown route',404);
+ const action=member?.[2]??(p==='/api/session'?'session':'create');
+ if(req.method!==(action==='socket'?'GET':'POST'))return fail('Method unavailable',405);
+ if(req.headers.get('origin')!==u.origin)return fail('Same-origin room request required',403);
+ if(!env.ROOMS)return fail('The room service is unavailable.',503);
+ let id;
+ if(member){try{id=normalizeRoom(decodeURIComponent(member[1]));}catch{}if(!id)return fail('Enter a name like sunny-pine-k3az.');}
+ if(action==='socket'&&req.headers.get('upgrade')?.toLowerCase()!=='websocket')return fail('WebSocket required',426);
+ let body;try{body=await readBody(req);}catch{return fail('Invalid room request');}
+ if(['create','join','socket'].includes(action)&&(action==='socket'?u.searchParams.get('v'):body.version)!==build.version)return fail('Reload to use the current game version.',409);
+ const cookie=cookieValue(req),sid=/^[0-9a-f]{48}$/.test(cookie??'')?await digest(cookie):null;
+ if(action==='session'){
+  const name=cleanName(body.displayName);if(!name)return fail('Use a display name of 1–24 characters.');
+  if(sid){const r=await call(sessionObject(env,sid),'session/open',{name});if(r.status!==401)return r;}
+  const value=token(),fresh=await digest(value),r=await call(sessionObject(env,fresh),'session/issue',{sid:fresh,name});
+  if(!r.ok)return r;
+  return json(await r.json(),200,{'set-cookie':cookieName+'='+value+'; Max-Age=604800'+flags});
  }
- return peer;
+ if(!sid)return fail('Enter a display name to open Online Multiplayer.',401);
+ const store=sessionObject(env,sid);
+ if(action==='socket'){
+  const r=await call(store,'session/identity',{id});if(!r.ok)return r;
+  return roomObject(env,id).fetch('https://internal/socket',{headers:{upgrade:'websocket','x-identity':JSON.stringify(await r.json())}});
+ }
+ return call(store,'session/'+action,{id,version:build.version,manifest:build.manifest});
 }
-export async function currentSession(req,env,peer,role){
- if(!role)return null;
- const value=(req.headers.get('cookie')??'').split(/;\s*/).find(v=>v.startsWith(cookieName+'='))?.slice(cookieName.length+1);
- if(!value||!/^[a-f0-9]{48}$/.test(value))return null;
- const sid=await digest(value),response=await internal(sessionStore(env,sid),'session',{});
- if(!response.ok)return null;
- const record=await response.json();
- return record.expires>Date.now()&&record.role===role&&record.peer===peer?{...record,sid}:null;
-}
-export async function admit(env,peer,role,session,json){
- if(session)return json({role});
- const value=token(),sid=await digest(value);
- const record={role,peer,expires:Date.now()+week};
- const r=await internal(sessionStore(env,sid),'issue',record);
- if(!r.ok)return json({error:'Seat unavailable'},503);
- return json({role},200,{'set-cookie':cookieName+'='+value+'; Max-Age=604800'+flags});
-}
-export function stillCurrent(env,s){
- return s&&s.expires>Date.now()&&networkRole(s.peer,env)===s.role;
-}
-export async function revoke(env,s){
- await internal(sessionStore(env,s.sid),'revoke',{});
-}
-export async function handleAccess(ctx,path,req){
- const db=ctx.storage;
- if(path==='/issue'){const data=await req.json();await db.put('session',data);await db.setAlarm(data.expires);}
- else if(path==='/revoke'){await db.delete('session');await db.deleteAlarm();}
- else if(path==='/session'){const s=await db.get('session');return s?Response.json(s):new Response(null,{status:403});}
- return new Response(null,{status:204});
+export async function handleSession(ctx,env,action,req){
+ const db=ctx.storage,input=await req.json(),now=Date.now();
+ let session=await db.get('session');
+ if(action==='issue'){
+  if(session)return fail('Session already in use.',409);
+  session={sid:input.sid,name:input.name,expires:now+week,room:null,attempts:[]};
+  await db.put('session',session);await db.setAlarm(session.expires);
+  return json({displayName:session.name,room:null});
+ }
+ if(!session||session.expires<=now)return fail('Enter a display name to reconnect.',401);
+ const identity=()=>({sid:session.sid,name:session.name,expires:session.expires});
+ const route=(name,path)=>call(roomObject(env,name),path,{id:name,...identity(),version:input.version,manifest:input.manifest});
+ if(action==='identity')return session.room===input.id?json(identity()):fail('Join this room first.',403);
+ if(action==='open'){
+  session.name=input.name;
+  if(session.room){const r=await route(session.room,'member');if(r.status===404||r.status===403)session.room=null;}
+  await db.put('session',session);return json({displayName:session.name,room:session.room});
+ }
+ if(action==='close'||action==='leave'){
+  if(session.room!==input.id)return action==='leave'?json({ok:true}):fail('Join this room first.',403);
+  const r=await route(input.id,action);
+  if(r.ok||r.status===404){session.room=null;delete session.claim;await db.put('session',session);return json({ok:true});}
+  return r;
+ }
+ if(action!=='join'&&action!=='create')return fail('Unknown session action',404);
+ if(session.room){
+  const r=await route(session.room,'member');
+  if(r.ok){
+   const membership=await r.json();
+   return action==='create'&&membership.host||session.room===input.id?json({id:session.room}):fail('Leave your current room before joining another.',409);
+  }
+  if(r.status!==403&&r.status!==404)return r;
+  session.room=null;await db.put('session',session);
+ }
+ session.attempts=session.attempts.filter(a=>a.t>now-600000);
+ if(session.attempts.length>=40||action==='create'&&session.attempts.filter(a=>a.action==='create').length>=8)return fail('Please wait before opening another room.',429);
+ session.attempts.push({action,t:now});
+ for(let attempt=0;attempt<5;attempt++){
+  const name=action==='create'?session.claim??roomName():input.id;
+  if(action==='create')session.claim=name;
+  await db.put('session',session);
+  const r=await route(name,action);
+  if(r.ok){session.room=name;delete session.claim;await db.put('session',session);return json({id:name},action==='create'?201:200);}
+  if(action!=='create'||r.status!==409)return r;
+  delete session.claim;
+ }
+ await db.put('session',session);return fail('Could not allocate a room name. Try again.',503);
 }

@@ -1,11 +1,18 @@
-// Logical controls use the owner's existing Gamepad API indices.
-export const commands={0:'Confirm / shot',1:'Back',2:'Spin',3:'Grid',4:'Previous club',5:'Next club',6:'Shot plan',7:'Range finder',9:'Pause',10:'Special shot',12:'Up',13:'Down',14:'Left',15:'Right'};
-const defaults=()=>({buttons:{},axes:[0,1],centres:[],invert:[false,false],deadzone:.45,rumble:true});
+// Logical controls retain the browser's standard button positions. Nintendo's
+// Switch face buttons are physically rotated relative to the browser's usual
+// Xbox-style A/B labels, so recognised Nintendo pads get an A/B swap below.
+export const commands={0:'Confirm / swing',1:'Backspin / fast-forward',2:'Shot type',3:'Top view',4:'Special shot',5:'Range finder',6:'Zoom out',7:'Zoom in',8:'Club Info',9:'Pause',12:'Previous club',13:'Next club',14:'Aim left',15:'Aim right'};
+const defaults=()=>({buttons:{},axes:[0,1],rightAxes:[2,3],centres:[],invert:[false,false],rightInvert:[false,false],deadzone:.45,rumble:true});
 const storageKey='superrush.controllers.v1';
 let saved={};
 try{saved=JSON.parse(globalThis.localStorage?.getItem(storageKey)||'{}')||{};}catch{}
 function persist(){try{globalThis.localStorage?.setItem(storageKey,JSON.stringify(saved));}catch{}}
 const identities=new Map();
+const switchButtonNames=['B','A','Y','X','L','R','ZL','ZR','−','+','L stick','R stick','Up','Down','Left','Right'];
+export function isNintendoPad(pad){return /nintendo|switch|joy[- ]?con|\b057e\b/i.test(pad?.id||'');}
+export function defaultButtonIndex(pad,logical){return isNintendoPad(pad)?logical===0?1:logical===1?0:logical:logical;}
+export function buttonIndex(pad,logical){return profile(pad).buttons[logical]??defaultButtonIndex(pad,Number(logical));}
+export function buttonName(pad,index){return isNintendoPad(pad)?switchButtonNames[index]??'Button '+index:'Button '+index;}
 function deviceKey(pad){
  const id=pad.id||'Generic',mapping=pad.mapping||'',buttons=pad.buttons.length,axes=pad.axes.length;
  const current=identities.get(pad.index);
@@ -24,7 +31,7 @@ export function profile(pad){
 export function saveProfile(){persist();}
 export function resetProfile(pad){Object.assign(profile(pad),defaults());persist();}
 export const rawPads=()=>Array.from(navigator.getGamepads?.()||[]).filter(p=>p && p.connected!==false);
-export const assigned=[null,null];
+export const assigned=[null,null,null,null];
 let paired=false;
 export function mode(){return saved.mode||'auto';}
 export function setMode(value){saved.mode=value;persist();}
@@ -51,12 +58,14 @@ export function samplePads(){
  }
  return pads.map(raw=>{
   const cfg=profile(raw);
-  const axes=cfg.axes.map((i,axis)=>{
+  const readAxis=(i,axis,invert)=>{
    const n=(raw.axes[i]||0)-(cfg.centres[i]||0);
-   return Math.abs(n)<=cfg.deadzone?0:Math.max(-1,Math.min(1,n))*(cfg.invert?.[axis]?-1:1);
-  });
-  const buttons=Array.from({length:17},(_,i)=>raw.buttons[cfg.buttons[i]??i]||{pressed:false,value:0});
-  return {index:raw.index,id:raw.id||'Generic',buttons,axes,deadzone:cfg.deadzone,raw};
+   return Math.abs(n)<=cfg.deadzone?0:Math.max(-1,Math.min(1,n))*(invert?.[axis]?-1:1);
+  };
+  const axes=cfg.axes.map((i,axis)=>readAxis(i,axis,cfg.invert));
+  const rightAxes=(cfg.rightAxes??[2,3]).map((i,axis)=>readAxis(i,axis,cfg.rightInvert));
+  const buttons=Array.from({length:17},(_,i)=>raw.buttons[cfg.buttons[i]??defaultButtonIndex(raw,i)]||{pressed:false,value:0});
+  return {index:raw.index,id:raw.id||'Generic',buttons,axes,rightAxes,deadzone:cfg.deadzone,raw};
  });
 }
 export function ownerIndex(player,pads){

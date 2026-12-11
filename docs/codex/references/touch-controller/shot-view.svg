@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1536" height="863" viewBox="0 0 1536 863">
+  <title>Shot View — neutral translucent touch controller</title>
+  <desc>Reference overlay: left analogue stick; Y and X at lower right; B above A, with the meter gap between X and A/B. No triggers.</desc>
+  <g opacity=".5" id="touch-controls">
+    <g id="left-stick"><circle cx="150.53" cy="660.2" r="133.77" fill="#bfc1bf"/><circle id="thumb" cx="150.53" cy="660.2" r="80" fill="#929692"/></g>
+    <g font-family="system-ui,sans-serif" font-size="74" font-weight="400" text-anchor="middle" dominant-baseline="central" fill="#171717">
+      <g id="button-y"><circle cx="966.14" cy="708.52" r="69.04" fill="#bfc1bf"/><text x="966.14" y="708.52">Y</text></g>
+      <g id="button-x"><circle cx="1132.03" cy="705.93" r="69.04" fill="#bfc1bf"/><text x="1132.03" y="705.93">X</text></g>
+      <g id="button-b"><circle cx="1316.35" cy="590.29" r="69.04" fill="#bfc1bf"/><text x="1316.35" y="590.29">B</text></g>
+      <g id="button-a"><circle cx="1313.28" cy="736.14" r="69.04" fill="#bfc1bf"/><text x="1313.28" y="736.14">A</text></g>
+    </g>
+  </g>
+</svg>

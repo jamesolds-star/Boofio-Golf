@@ -7,7 +7,12 @@ export const puttRanges = [
 ];
 
 export const puttSetting = range => puttRanges.find(setting => setting.range === range);
-export const puttRange = distance => puttRanges.find(setting => distance <= setting.range)?.range ?? 60;
+export function puttRange(distance,unit){
+  // The address selector at 0x31ba94 and 0x31bbe0 keeps a 10% reserve
+  // and compares horizontal distance in the player's selected measurement system.
+  const setting=puttRanges.find(({range,feet})=>unit===undefined?distance<=range:distance<.9*(unit==='yd'?feet*.3048:range));
+  return setting?.range??60;
+}
 export const nextPuttRange = range => puttRanges[(puttRanges.findIndex(setting => setting.range === range) + 1) % puttRanges.length].range;
 
 // Keep the established short-range lock and legacy command powers. The long

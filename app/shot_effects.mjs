@@ -35,9 +35,15 @@ export class BallTrail extends T.Mesh {
     this.tangent=new T.Vector3();this.side=new T.Vector3();this.vertex=new T.Vector3();
   }
   setSeat(seat){
-    const data=this.seatData?.[seat];if(!data || this.seat===seat)return;
-    this.seat=seat;const u=this.material.uniforms;
-    u.headColour.value.fromArray(data.colourKeys[0]);u.tailColour.value.fromArray(data.colourKeys.at(-1));u.edgeColour.value.fromArray(data.boke);
+    const data=this.seatData?.[seat]??this.seatData?.[0];
+    if(data && this.seat!==seat){
+      this.seat=seat;
+      const u=this.material.uniforms;
+      u.headColour.value.fromArray(data.colourKeys[0]);
+      u.tailColour.value.fromArray(data.colourKeys.at(-1));
+      u.edgeColour.value.fromArray(data.boke);
+    }
+    return data;
   }
   clear(){this.visible=false;this.geometry.setDrawRange(0,0);}
   update(points,camera,now,firstFlight=false,rolling=false){

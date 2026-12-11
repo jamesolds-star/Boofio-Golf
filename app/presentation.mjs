@@ -40,13 +40,18 @@ export function courseSun(buffer) {
     direction:new T.Vector3(Math.sin(az)*Math.cos(el),Math.sin(el),Math.cos(az)*Math.cos(el))};
 }
 
-export function addressCamera(anchor,forward,putting) {
-  const position=anchor.clone().addScaledVector(forward,putting?-4.45:-5.12);
-  const target=anchor.clone().addScaledVector(forward,putting?2.8:3.1);
+const fieldAddress = {back:5.12, height:2.05, ahead:3.1, sight:1.04, fov:48};
+const greenAddress = {back:4.45, height:1.785, ahead:2.8, sight:1.067, fov:54.55};
+// Registered to the Bonny 379 yd tee and checked against the separately filmed 366 yd tee.
+const bonnyTeeAddress = {back:4.4, height:1.8, ahead:2.8, sight:1.10, fov:54};
 
-  position.y+=putting?1.785:2.05;
-  target.y+=putting?1.067:1.04;
-  return {position,target,fov:putting?54.55:48};
+export function addressCamera(anchor,forward,putting,onBonnyTee=false) {
+  const view=putting?greenAddress:onBonnyTee?bonnyTeeAddress:fieldAddress;
+  const position=anchor.clone().addScaledVector(forward,-view.back);
+  const target=anchor.clone().addScaledVector(forward,view.ahead);
+  position.y+=view.height;
+  target.y+=view.sight;
+  return {position,target,fov:view.fov};
 }
 
 // Snap the receiver window in light space to keep the shadow texels stationary.

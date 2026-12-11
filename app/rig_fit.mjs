@@ -21,33 +21,218 @@ export function retainSkinPalette(skeleton){
  };
 }
 
-export function compensateGripScale(binding,twist){
+const wristX=new T.Vector3(),wristY=new T.Vector3(),wristZ=new T.Vector3(),wristBasis=new T.Matrix4();
+// Animated, nonuniform parent scales can shear the wrist's world matrix. Build
+// an orthonormal grip frame so turning the golfer also turns the rigid club.
+export function wristOrientation(grip,out){
+ grip.updateWorldMatrix(true,false);
+ const matrix=grip.matrixWorld;
+ wristX.setFromMatrixColumn(matrix,0).normalize();
+ wristY.setFromMatrixColumn(matrix,1);
+ wristZ.crossVectors(wristX,wristY);
+ if(wristZ.lengthSq()<1e-12)return out.identity();
+ wristZ.normalize();
+ if(wristZ.dot(wristY.setFromMatrixColumn(matrix,2))<0){wristX.negate();wristZ.negate();}
+ wristY.crossVectors(wristZ,wristX);
+ return out.setFromRotationMatrix(wristBasis.makeBasis(wristX,wristY,wristZ));
+}
+export function orientClubFromGrip(binding,twist){
  const {model,grip,rightGrip,head,gripEnd,shaftRoot,fixedAnchor,referenceGrip,referenceModel}=binding;
- // A matrix decomposed from animated, nonuniform parent scale can supply a
- // non-unit wrist quaternion. Passing it to Matrix4.compose stretches the club.
- if(Math.abs(model.quaternion.lengthSq()-1)<1e-9 || !referenceGrip || !referenceModel)return;
  const left=grip.getWorldPosition(new T.Vector3()),right=rightGrip?.getWorldPosition(new T.Vector3())??left;
  const direction=fitShaftAxis(left.toArray(),right.toArray(),head.getWorldPosition(new T.Vector3()).toArray());
  if(!direction)return;
  const target=new T.Vector3(...direction),axis=shaftRoot.clone().sub(gripEnd).normalize();
- const wrist=grip.getWorldQuaternion(new T.Quaternion()).normalize();
- wrist.multiply(referenceGrip.clone().normalize().invert()).multiply(referenceModel.clone().normalize());
+ const wrist=wristOrientation(grip,new T.Quaternion());
+ wrist.multiply(referenceGrip.clone().invert()).multiply(referenceModel);
  model.quaternion.setFromUnitVectors(axis.applyQuaternion(wrist).normalize(),target).multiply(wrist);
  model.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(target,(twist-binding.referenceTwist)*Math.PI/180)).normalize();
  model.position.copy(left).lerp(right,.5).sub(fixedAnchor.clone().applyQuaternion(model.quaternion));
  model.updateMatrixWorld(true);
- applyContactRotation(binding,new T.Quaternion());
+ measureGripContact(binding,left,right);
 }
 
 
 // The grip below club_center is the equipment branch. The opposite wrist
 // carries a separate marker, which can leave the shaft during a one-hand swing.
+const clubRigs=new WeakMap();
 export function clubRig(actor){
+ if(clubRigs.has(actor))return clubRigs.get(actor);
  const center=actor.getObjectByName('club_center');
  const primary=center?.children.find(b=>/^club_grip_[LR]$/.test(b.name));
  if(!primary)throw Error('Missing native club_center grip');
  const side=primary.name.slice(-1),other=side==='L'?'R':'L';
- return {grip:primary,head:actor.getObjectByName('club_head_'+side),rightGrip:actor.getObjectByName('club_grip_'+other)};
+ const rig={grip:primary,head:actor.getObjectByName('club_head_'+side),rightGrip:actor.getObjectByName('club_grip_'+other),spine:actor.getObjectByName('spine1')};
+ clubRigs.set(actor,rig);return rig;
+}
+
+// Recover the native marker's closest point on the actual striking face. The
+// same triangles provide sphere clearance at address and the first contact.
+export function clubHeadSurface(bind){
+ const saved=bind.model.userData.contactSurface;if(saved)return saved;
+ const inverse=bind.model.matrixWorld.clone().invert(),point=new T.Vector3(),delta=new T.Vector3();
+ const triangles=[],front=[],normal=new T.Vector3(),closest=new T.Vector3();
+ let markerDistance=Infinity;
+ bind.model.traverse(mesh=>{
+  if(!mesh.isMesh||!mesh.visible||!/head/i.test(mesh.name))return;
+  const transform=new T.Matrix4().multiplyMatrices(inverse,mesh.matrixWorld);
+  const positions=mesh.geometry.attributes.position,index=mesh.geometry.index;
+  const count=index?.count??positions.count;
+  for(let i=0;i<count;i+=3){
+   const triangle=new T.Triangle();
+   for(const [j,v] of [triangle.a,triangle.b,triangle.c].entries())
+    v.fromBufferAttribute(positions,index?index.getX(i+j):i+j).applyMatrix4(transform);
+   triangle.getNormal(normal);
+   if(!normal.lengthSq())continue;
+   triangle.bounds=new T.Box3().setFromPoints([triangle.a,triangle.b,triangle.c]);
+   triangle.order=triangles.length;
+   triangles.push(triangle);
+   if(normal.dot(bind.normal)<.9)continue;
+   front.push(triangle);
+   triangle.closestPointToPoint(bind.face,point);
+   const distance=delta.subVectors(point,bind.face).lengthSq();
+   if(distance<markerDistance){markerDistance=distance;closest.copy(point);}
+  }
+ });
+ function tree(list){
+  const bounds=new T.Box3();for(const tri of list)bounds.union(tri.bounds);
+  if(list.length<=10)return {bounds,triangles:list};
+  const extent=bounds.getSize(new T.Vector3());
+  const axis=extent.x>extent.y && extent.x>extent.z?'x':extent.y>extent.z?'y':'z';
+  list.sort((a,b)=>(a.bounds.min[axis]+a.bounds.max[axis])-(b.bounds.min[axis]+b.bounds.max[axis]));
+  const mid=Math.floor(list.length/2);
+  return {bounds,left:tree(list.slice(0,mid)),right:tree(list.slice(mid))};
+ }
+ const surface={all:tree(triangles),front:tree(front),point:Number.isFinite(markerDistance)?closest:bind.face};
+ bind.model.userData.contactSurface=surface;return surface;
+}
+
+function closestHeadPoint(bind,ball,frontOnly){
+ const centre=bind.model.worldToLocal(new T.Vector3(ball.x,ball.y,ball.z));
+ const p=new T.Vector3(),point=new T.Vector3(),surface=clubHeadSurface(bind);
+ let closest=null;
+ let nearest=Infinity;
+ const boxDistance=box=>p.copy(centre).clamp(box.min,box.max).distanceToSquared(centre);
+ function visit(node){
+  if(node.triangles){
+   for(const tri of node.triangles){
+    if(boxDistance(tri.bounds)>nearest)continue;
+    tri.closestPointToPoint(centre,p);
+    const d=p.distanceToSquared(centre);
+    if(d<nearest || (d===nearest && tri.order<closest.order)){nearest=d;closest=tri;point.copy(p);}
+   }
+   return;
+  }
+  const a=boxDistance(node.left.bounds),b=boxDistance(node.right.bounds);
+  const first=a<=b?node.left:node.right,second=a<=b?node.right:node.left;
+  if(Math.min(a,b)<=nearest)visit(first);
+  if(Math.max(a,b)<=nearest)visit(second);
+ }
+ visit(frontOnly?surface.front:surface.all);
+ return {point,triangle:closest,distance:Math.sqrt(nearest)};
+}
+export function closestFacePoint(bind,ball){
+ const hit=closestHeadPoint(bind,ball,true);
+ hit.normal=hit.triangle.getNormal(new T.Vector3());return hit;
+}
+
+export function headSphereClearance(bind,ball,radius){
+ return closestHeadPoint(bind,ball,false).distance-radius;
+}
+
+// The two hand pads and the authored club proxy are all descendants of
+// spine1. Their spine-local transforms at a clip time do not change when the
+// fitting pass rotates the upper body about that joint.
+export function driverStrikeMarkers(bind,actor,clip,sampleClip){
+ const spine=bind.swingSpine,names=['grip','rightGrip','head'],sources=names.map(name=>bind[name]);
+ const carrier=new T.Object3D(),joint=new T.Object3D();
+ carrier.matrixAutoUpdate=false;actor.add(carrier);carrier.add(joint);bind.swingSpine=joint;
+ const markers=names.map(name=>{
+  const marker=new T.Object3D();marker.matrixAutoUpdate=false;
+  joint.add(marker);bind[name]=marker;return marker;
+ });
+ const banks=actor.userData.driverStrikeSamples??=new Map();
+ let samples=banks.get(clip);
+ if(!samples){samples=new Map();banks.set(clip,samples);}
+ const rootInverse=new T.Matrix4(),spineInverse=new T.Matrix4();
+ return {
+  setTime(t){
+   const key=Math.round(t*1e10);
+   let pose=samples.get(key);
+   if(!pose){
+    sampleClip(t);
+    setPuttPosture(spine,null,0);
+    spine.updateWorldMatrix(true,false);
+    rootInverse.copy(actor.matrixWorld).invert();spineInverse.copy(spine.matrixWorld).invert();
+    for(const fit of bind.driverGrips)updateGraspFit(fit);
+    pose={parent:new T.Matrix4().multiplyMatrices(rootInverse,spine.parent.matrixWorld),
+     position:spine.position.clone(),orientation:spine.quaternion.clone(),scale:spine.scale.clone(),
+     markers:sources.map(source=>{
+      source.updateWorldMatrix(true,false);
+      return new T.Matrix4().multiplyMatrices(spineInverse,source.matrixWorld);
+     })
+    };
+    if(samples.size>=512)samples.delete(samples.keys().next().value);
+    samples.set(key,pose);
+   }
+   carrier.matrix.copy(pose.parent);carrier.matrixWorldNeedsUpdate=true;
+   setPuttPosture(joint,null,0);
+   joint.position.copy(pose.position);joint.quaternion.copy(pose.orientation);joint.scale.copy(pose.scale);
+   for(let i=0;i<markers.length;i++){
+    markers[i].matrix.copy(pose.markers[i]);markers[i].matrixWorldNeedsUpdate=true;
+   }
+  },
+  restore(){
+   names.forEach((name,i)=>{bind[name]=sources[i];});bind.swingSpine=spine;carrier.removeFromParent();
+  }
+ };
+}
+
+// The strike scan holds the feet and root fixed. Only transforms upstream
+// of a sampled marker can change its world position during the native clip.
+export function strikeFitClip(actor,clip){
+ const clips=actor.userData.strikeFitClips??=new Map();
+ if(clips.has(clip))return clips.get(clip);
+ const {grip,rightGrip,head}=clubRig(actor),grasp=actor.userData.grasp;
+ const driverPads=clip.name==='driver_swing_all' && actor.userData.driverGrips?
+  actor.userData.driverGrips.flatMap(fit=>fit.pads.map(p=>p.bone)):[];
+ const markers=[grip,rightGrip,head,actor.getObjectByName('spine1'),...(grasp?.pads.map(p=>p.bone)??[]),...driverPads];
+ const names=new Set();
+ for(let node of markers){
+  while(node){
+   if(names.has(node.uuid))break;
+   names.add(node.uuid);names.add(node.name);node=node.parent;
+  }
+ }
+ const tracks=clip.tracks.filter(track=>{
+  const path=T.PropertyBinding.parseTrackName(track.name);
+  // The native GLTF clips address named nodes directly. Preserve other track
+  // formats in full if encountered, including root- or object-bound tracks.
+  return !path.nodeName||path.objectName||names.has(path.nodeName);
+ });
+ const sampled=new T.AnimationClip(clip.name+'-contact',clip.duration,tracks,clip.blendMode);
+ clips.set(clip,sampled);return sampled;
+}
+
+export function canShareGrip(actor,lead,other,head,span){
+ if(!other)return false;
+ const marker=other.getWorldPosition(new T.Vector3());
+ if(lead.distanceTo(marker)>Math.max(1.7*span,span+.05))return false;
+ // Bowser Jr.'s secondary driver marker lies beside the lead grip while the
+ // open hand is over a metre away. Check the actual wrist and finger reach.
+ const side=other.name.slice(-1),wrist=actor.getObjectByName('wrist_'+side);
+ if(!wrist)return true;
+ const centre=wrist.getWorldPosition(new T.Vector3()),p=new T.Vector3(),base=new T.Vector3();
+ let reach=0;
+ for(const digit of ['thumb3','index3','middle3','ring3','little3']){
+  const tip=actor.getObjectByName(digit+'_'+side);
+  if(!tip)continue;
+  tip.getWorldPosition(p);tip.parent.getWorldPosition(base);
+  reach=Math.max(reach,centre.distanceTo(p)+p.distanceTo(base));
+ }
+ if(!reach || centre.distanceTo(marker)<=reach)return true;
+ const axis=head.getWorldPosition(p).sub(lead).normalize();
+ const along=T.MathUtils.clamp(base.copy(centre).sub(lead).dot(axis),-span,span);
+ return centre.distanceTo(base.copy(lead).addScaledVector(axis,along))<=reach;
 }
 
 export function containGrip(binding){
@@ -58,6 +243,27 @@ export function containGrip(binding){
   const margin=Math.min(span/2,hands/2+.006);
   const depth=T.MathUtils.clamp(fixedAnchor.distanceTo(gripEnd),margin,span-margin);
   fixedAnchor.copy(shaftRoot).sub(gripEnd).normalize().multiplyScalar(depth).add(gripEnd);
+}
+
+// Find the rigid head's lowest vertex against the local support plane. Only
+// address fitting needs this scan. A near-surface face marker alone can leave
+// the toe of a wide driver below the ground.
+export function clubSoleClearance(model, ball, ground){
+ const step=.08, y=ground(ball.x,ball.z,ball.y);
+ const dx=(ground(ball.x+step,ball.z,ball.y)-ground(ball.x-step,ball.z,ball.y))/(2*step);
+ const dz=(ground(ball.x,ball.z+step,ball.y)-ground(ball.x,ball.z-step,ball.y))/(2*step);
+ if(!Number.isFinite(y+dx+dz))return Infinity;
+ let lowest=Infinity;
+ model.traverse(mesh=>{
+  if(!mesh.visible || !mesh.isMesh || !/head/i.test(mesh.name))return;
+  const positions=mesh.geometry.attributes.position,m=mesh.matrixWorld.elements;
+  const bx=m[1]-dx*m[0]-dz*m[2],by=m[5]-dx*m[4]-dz*m[6],bz=m[9]-dx*m[8]-dz*m[10];
+  const origin=m[13]-y-dx*(m[12]-ball.x)-dz*(m[14]-ball.z);
+  for(let i=0;i<positions.count;i++){
+   lowest=Math.min(lowest,origin+bx*positions.getX(i)+by*positions.getY(i)+bz*positions.getZ(i));
+  }
+ });
+ return lowest;
 }
 
 // Tilt the rigid club about the grip midpoint. Keep the correction in model
@@ -77,35 +283,44 @@ export function contactRotation(binding,target,limit=.14){
   return turn;
 }
 export function applyContactRotation(binding,q=binding.contactRotation){
-  const {model,fixedAnchor,grip,rightGrip,head,face,gripEnd,shaftRoot}=binding;
+  const {model,fixedAnchor,grip,rightGrip}=binding;
   if(!q)return;
   const pivot=model.localToWorld(fixedAnchor.clone());
   model.quaternion.multiply(q);
   model.position.copy(pivot).sub(fixedAnchor.clone().applyQuaternion(model.quaternion));
   model.updateMatrixWorld(true);
+  const left=grip.getWorldPosition(new T.Vector3()),right=rightGrip?.getWorldPosition(new T.Vector3())??left;
+  measureGripContact(binding,left,right);
+}
+function measureGripContact(binding,left,right){
+  const {model,gripEnd,shaftRoot,face,head}=binding;
   const end=model.localToWorld(gripEnd.clone()),root=model.localToWorld(shaftRoot.clone());
   const segment=new T.Line3(end,root);
-  binding.lastGripError=Math.max(...[grip,rightGrip||grip].map(bone=>{
-    const point=bone.getWorldPosition(new T.Vector3());
+  binding.lastGripError=Math.max(...[left,right].map(point=>{
     return segment.closestPointToPoint(point,true,new T.Vector3()).distanceTo(point);
   }));
   binding.lastHeadError=model.localToWorld(face.clone()).distanceTo(head.getWorldPosition(new T.Vector3()));
 }
 
-// The putter grip markers are separated enough to constrain the shaft axis.
-// Pivot about their midpoint, keeping the physical shaft and both segment ends rigid.
-export function fitPutterHands(binding,limit=.52){
+// Pivot the rigid shaft about the two grip markers. A small hand clearance
+// preserves the authored shaft direction when close markers straddle the grip.
+export function fitPutterHands(binding,limit=.52,clearance=0){
  const {model,fixedAnchor,grip,rightGrip,gripEnd,shaftRoot}=binding;
  if(!rightGrip || !fixedAnchor)return;
  const left=grip.getWorldPosition(new T.Vector3()),right=rightGrip.getWorldPosition(new T.Vector3());
- const wanted=left.clone().sub(right);
- if(wanted.lengthSq()<.0025)return;
- wanted.normalize();
+ const wanted=left.clone().sub(right),span=wanted.length();
+ if(span<.05)return;
+ wanted.divideScalar(span);
  const axis=shaftRoot.clone().sub(gripEnd).normalize().applyQuaternion(model.quaternion);
- if(axis.dot(wanted)<0)wanted.negate();
+ const order=Math.sign(axis.dot(wanted))||1;
+ if(binding.driverGrips)binding.addressHandOrder??=order;
+ if((binding.addressHandOrder??order)<0)wanted.negate();
  const turn=new T.Quaternion().setFromUnitVectors(axis,wanted);
  const angle=turn.angleTo(new T.Quaternion());
- if(angle>limit)turn.slerp(new T.Quaternion(),1-limit/angle);
+ const allowance=Math.asin(Math.min(1,2*clearance/span));
+ const correction=Math.min(limit,angle-allowance);
+ if(correction<=0)return;
+ if(correction<angle)turn.slerp(new T.Quaternion(),1-correction/angle);
  const pivot=model.localToWorld(fixedAnchor.clone());
  model.quaternion.premultiply(turn);
  model.position.copy(pivot).sub(fixedAnchor.clone().applyQuaternion(model.quaternion));
@@ -174,11 +389,31 @@ function mittenCentre(actor,bone,origin,axis){
 // their own animated joints so bending fingers and nonuniform parent scales survive.
 export function prepareGrasp(actor,id){
  if(!['donkey','soba','hakkun','heyho'].includes(id) || actor.userData.grasp)return;
- const native=clubRig(actor).grip,side=native.name.slice(-1);
+ const native=clubRig(actor).grip;
  const names=id==='hakkun'?['elbow']:id==='heyho'?['wrist']:['thumb3','middle3'];
+ actor.userData.grasp=makeGrasp(actor,native,names);
+}
+
+export function prepareDriverGrips(actor){
+ if(actor.userData.driverGrips)return actor.userData.driverGrips;
+ const {grip,rightGrip}=clubRig(actor);
+ const pair=[];
+ for(const native of [grip,rightGrip]){
+  const side=native.name.slice(-1);
+  const thumb=actor.getObjectByName('thumb3_'+side),finger=actor.getObjectByName('middle3_'+side);
+  if(!thumb||!finger)return;
+  const centre=thumb.getWorldPosition(new T.Vector3()).lerp(finger.getWorldPosition(new T.Vector3()),.5);
+  const fit=makeGrasp(actor,native,['thumb3','middle3'],centre);if(!fit)return;
+  pair.push(fit);updateGraspFit(fit);
+ }
+ actor.userData.driverGrips=pair;
+ return pair;
+}
+function makeGrasp(actor,native,names,handCentre){
+ const side=native.name.slice(-1);
  const pads=[];let section=false;
  actor.updateMatrixWorld(true);
- const reference=native.getWorldPosition(new T.Vector3());
+ const reference=handCentre??native.getWorldPosition(new T.Vector3());
  for(const name of names){
   const bone=actor.getObjectByName(name+'_'+side);if(!bone)return;
   const samples=[],p=new T.Vector3();
@@ -225,11 +460,14 @@ export function prepareGrasp(actor,id){
   for(const pad of influences.values()){pad.point.divideScalar(pad.weight);pads.push(pad);}
  }
  const marker=new T.Object3D();native.add(marker);
- actor.userData.grasp={native,pads,marker,padWeight:pads.reduce((sum,pad)=>sum+pad.weight,0),method:section?'weighted shaft-plane section':'linearly skinned digit surfaces'};
+ return {native,pads,marker,padWeight:pads.reduce((sum,pad)=>sum+pad.weight,0),method:section?'weighted shaft-plane section':'linearly skinned digit surfaces'};
 }
 const graspCentre=new T.Vector3(),graspPoint=new T.Vector3();
 export function updateGrasp(actor){
  const fit=actor.userData.grasp;if(!fit)return;
+ updateGraspFit(fit);
+}
+export function updateGraspFit(fit){
  graspCentre.set(0,0,0);
  for(const {point,bone,weight} of fit.pads)graspCentre.addScaledVector(bone.localToWorld(graspPoint.copy(point)),weight);
  fit.marker.position.copy(fit.native.worldToLocal(graspCentre.multiplyScalar(1/fit.padWeight)));
