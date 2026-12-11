@@ -176,8 +176,9 @@ const skySamples={
 };
 const skyHorizon={value:new T.Color()},skyUpper={value:new T.Color()},cloudColour={value:new T.Color()},cloudCover={value:1};
 const airMap={value:null},useScattering={value:false},cloudVolume={value:null},useVolume={value:false};
-Object.assign(sky.material.uniforms,{skyHorizon,skyUpper,cloudColour,cloudCover,airMap,useScattering,cloudVolume,useVolume});
-sky.material.fragmentShader=`uniform vec3 skyHorizon,skyUpper,cloudColour;uniform float cloudCover;uniform sampler2D cloudDensity,airMap,cloudVolume;uniform bool useScattering,useVolume; varying vec3 dir;
+const cloudOffset={value:new T.Vector2()};
+Object.assign(sky.material.uniforms,{skyHorizon,skyUpper,cloudColour,cloudCover,airMap,useScattering,cloudVolume,useVolume,cloudOffset});
+sky.material.fragmentShader=`uniform vec3 skyHorizon,skyUpper,cloudColour;uniform float cloudCover;uniform sampler2D cloudDensity,airMap,cloudVolume;uniform bool useScattering,useVolume; uniform vec2 cloudOffset; varying vec3 dir;
 void main(){
  vec3 ray=normalize(dir);float h=max(0.,ray.y);
  vec3 air=mix(skyHorizon,skyUpper,pow(h,.43));
@@ -186,7 +187,7 @@ void main(){
    air=texture2D(airMap,lookup).rgb;
  }
  vec2 layer=ray.xz/max(.065,h+.12)*.18;
- float density=texture2D(cloudDensity,layer).r;
+ float density=texture2D(cloudDensity,layer+cloudOffset).r;
  float cover=smoothstep(.18,.68,density)*.84*smoothstep(.005,.11,h);
  vec3 skyColour=mix(air,cloudColour,cover*cloudCover);
  if(useVolume){
@@ -348,6 +349,7 @@ skyHorizon.value.setHex(horizon,T.LinearSRGBColorSpace);skyUpper.value.setHex(up
 cloudColour.value.setHex(id==='course05'?0x6a3928:0xf7faff,T.LinearSRGBColorSpace);
 cloudCover.value=id==='course08'?0:1;
 if(!warm){
+ cloudOffset.value.set(0,0);
  const prefix='/terrain/'+id+'/';
  const [skyTexture,air]=await Promise.all([textureLoader.loadAsync(prefix+'sky.png'),fetchOK(prefix+'atmosphere.json').then(r=>r.json())]);
  skyTexture.wrapS=T.RepeatWrapping;terrain.skyTexture=skyTexture;airMap.value=skyTexture;
@@ -1550,13 +1552,9 @@ if(flightMarker){flightMarker.position.copy(p);const k=distance*Math.tan(camera.
  flightMarker.visible=(air || rolling) && distance>8 && ballMesh.visible;}
 if(flag.userData.cloth){
  const cloth=flag.userData.cloth;
- if(cloth.userData.wind!==$('wind').value){
-  const {windX,windZ}=shotWind();
-  const pole=terrain.c.tee[playingHole*5].position;
-  const bearing=windX||windZ?Math.atan2(-windZ,windX):Math.atan2(cup.z-pole[2],pole[0]-cup.x);
-  cloth.rotation.y=bearing;cloth.userData.wind=$('wind').value;
- }
- cloth.userData.clock.value=performance.now()*.001;
+ const {windX,windZ}=shotWind();
+ const pole=terrain.c.tee[playingHole*5+(production?setup.tee:0)].position;
+ cloth.rotation.y=windX||windZ?Math.atan2(-windZ,windX):Math.atan2(cup.z-pole[2],pole[0]-cup.x);
 }
 cupObjects.visible=!smokeCovers(cup);
 terrain.holeCut.value.z=cupObjects.visible?cupRadius:0;
@@ -2774,7 +2772,21 @@ function pollGamepad(now){fastForwardHeld=false;if(online.id&&!roomOwnsInput()){
 let fastForwardHeld=false,fastForwardArmed=false,keyForward=false,touchForward=false;
 addEventListener('keyup',e=>{shapeKeyboard.delete(e.code);if(['Space','KeyX','KeyB'].includes(e.code))keyForward=false;});
 addEventListener('blur',()=>{shapeKeyboard.clear();touchShape=null;keyForward=false;fastForwardHeld=false;touchForward=false;});
+// Render-only weather: share the sampled hole wind without modifying its physics.
+// The UV drift is a conservative visual approximation; the native volume overlay stays intact.
+function advanceVisualWind(dt){
+ const {windX,windZ}=shotWind();
+ if(!Number.isFinite(windX)||!Number.isFinite(windZ)||!Number.isFinite(dt)||dt<=0)return;
+ const step=Math.min(dt,.1),speed=Math.hypot(windX,windZ);
+ // Subtract the displacement from the repeated UVs so the clouds travel downwind.
+ const offset=cloudOffset.value;
+ offset.x=(offset.x-windX*step*.00035)%1;
+ offset.y=(offset.y-windZ*step*.00035)%1;
+ const clock=flag?.userData?.cloth?.userData?.clock;
+ if(clock&&speed>0)clock.value+=step*Math.min(2.2,.45+speed*.19);
+}
 function tick(){const now=performance.now();let dt=Math.min(.1,(now-last)/1000);last=now;frameDelta=dt;
+ if(pausedAt===null&&!loadBusy&&terrain&&players.length&&(!production||shell.state==='intro'||shell.state==='play'))advanceVisualWind(dt);
  if(pausedAt===null && (!production || shell.state==='intro' || shell.state==='play'))holeObjects.userData.advanceGallery?.(dt);
  const roomMenu=production&&online.id&&!$('panel').hidden;
  if(production && shell.state!=='play'){
