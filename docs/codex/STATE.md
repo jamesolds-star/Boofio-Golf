@@ -10,7 +10,7 @@ Pinned directive `fabea9e594182c8c7bb5cf7661189804297f9548` in the independent r
 
 ## Current release
 
-The M21 touchscreen release candidate was exported from full-project source `fb7a4bdb9e67b9cf59742192fa661a78fff44752`. Its app is `00456aad3650ef9da46d4dca` and its asset manifest is `f1024cbce0ec2f69bb5ad2752841e9b459aa1a0376d83903dd07e20e038b3c50`. The authenticated inventory verified all 1,222 approved objects. Use `/api/release` for the currently deployed identifiers. The table records the previous public baseline.
+The M21 touchscreen release candidate was exported from full-project source `9fbc36071b27b7ccbb06988d72298b0656f13dce`. Its app is `6d10a1f77f32b9e2b3b241c3` and its asset manifest is `eba30bb5cca7fc808aeb15f66fbd41fd176215eaaeb2cc101b5ff2cfb4410ec1`. The authenticated inventory verified all 1,222 approved objects, including five restored standard clubs. Use `/api/release` for the currently deployed identifiers. The table records the previous public baseline.
 
 | Identity | M19 Package B setup correction release |
 | --- | --- |

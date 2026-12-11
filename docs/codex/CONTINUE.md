@@ -1,6 +1,6 @@
 # Continue the Boofio fidelity programme
 
-Current campaign: **Milestone 20**, incorporating the owner's 11 December 2026 reference images and public-play changes. This procedure keeps routine investigation, implementation, review and prioritisation within Codex. The owner should not have to relay every checkpoint through ChatGPT.
+The active campaign is **Milestone 21**. Read `MILESTONE_21.md` and `TOUCH_CONTROLLER.md` through their end markers. Continue the player observations in `KNOWN_ISSUES.md` and the unfinished M19/M20 work using the release procedure below.
 
 **Current owner override (11 December 2026):** Cap every live game and HUD backing buffer, screenshot and test viewport at 1280 × 720. Do not run M20's separate 1080p target or any 1080p capture/profile; its older 1080p references remain historical only.
 

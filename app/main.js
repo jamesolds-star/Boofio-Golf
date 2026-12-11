@@ -21,7 +21,7 @@ import {drawTravel,drawPinGuide,drawNativeHeader,drawNativeClubs,prepareClubMask
 import {prepareDriverLabels} from './shot_gauge.mjs';
 import {gaugeReach,gaugeBend,greenBands,shapeHoldMs,shapeScaleMs,shapingDuration,shapingFraction} from './gauge_lie.mjs';
 import {puttRanges,puttSetting,puttRange,nextPuttRange,puttPower,puttFraction} from './putting.mjs';
-import {retainSkinPalette,setPuttPosture,prepareGrasp,updateGrasp,prepareDriverGrips,updateGraspFit,driverStrikeMarkers,clubHeadSurface,closestFacePoint,headSphereClearance,clubRig,strikeFitClip,canShareGrip,wristOrientation,orientClubFromGrip,fitPutterHands,containGrip,contactRotation,applyContactRotation,clubSoleClearance} from './rig_fit.mjs';
+import {retainSkinPalette,restoreToadetteGolfRoot,setPuttPosture,prepareGrasp,updateGrasp,prepareDriverGrips,updateGraspFit,driverStrikeMarkers,clubHeadSurface,closestFacePoint,headSphereClearance,clubRig,strikeFitClip,canShareGrip,wristOrientation,orientClubFromGrip,fitPutterHands,containGrip,contactRotation,applyContactRotation,clubSoleClearance} from './rig_fit.mjs';
 import {terrainFiltering,courseMaterial,terrainTiles,courseResponse,courseAlbedo,markUniformSurface,waterTriangles} from './terrain_material.mjs';
 import {pinCloth,addressCamera,courseSun,placeSun} from './presentation.mjs';
 import {matchStanding, personalBest, windPresets, windStrengths, sampleWind, windText, windArrowAngle} from './round.mjs';
@@ -63,7 +63,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 const excluded=p=>/\/(coin|energyheart|victorystand|coin_?pattern[^/]*)\//i.test(p);
-const $=id=>document.getElementById(id), url=p=>'/assets/'+p.split('/').map(encodeURIComponent).join('/')+'?v=f1024cbce0ec2f69bb5ad2752841e9b459aa1a0376d83903dd07e20e038b3c50';
+const $=id=>document.getElementById(id), url=p=>'/assets/'+p.split('/').map(encodeURIComponent).join('/')+'?v=eba30bb5cca7fc808aeb15f66fbd41fd176215eaaeb2cc101b5ff2cfb4410ec1';
 const scene=new T.Scene();
 scene.matrixAutoUpdate=false;
 scene.background=new T.Color(0xa9cde8);
@@ -547,7 +547,7 @@ const clubMasks=prepareClubMasks(Object.entries(assetBindings)
 const shotGlyphs=production?Promise.all(['nx_a','nx_b','nx_x','nx_y','lstick_all'].map(nativeButtonIcon)):null;
 const jobs=Array.from({length:4},worker);
 const sceneryReady=Promise.all(jobs).then(()=>performance.measure('course-scenery',{start:sceneryStart}));
-const overlapModels=Boolean(online.id&&terrain);
+const overlapModels=Boolean(terrain && (online.id || (production && !warm && roundPlayers.length===1)));
 await Promise.all([sceneryReady,overlapModels?prepareModels():null,clubMasks,shotGlyphs]); if(terrain){loadedConfig=config;coveredTees.push(...coverage);bakeLandscapeShadow(centre,terrain.c.cup[Number($('hole').value)*4+(production?setup.pin:0)].position);terrain.divot.value.x=1e10;if(!warm && config.procedural_placement.length)updatePlants=await loadCoursePlants(loader,url,world,id);shell.loadingProgress('Preparing golfers and clubs');if(!overlapModels)await prepareModels();await startPlay();}else $('developer').open=true;}catch(e){$('status').textContent=String(e);$('developer').open=true;}finally{
  if(production && shell.state==='loading'){
   if(players.length && $('panel').hidden){
@@ -995,7 +995,7 @@ async function loadAvatar(){releaseAddressPosture();loadBusy=true;$('club').disa
  const cached=actorCache.get(id)?.ready??await prepareActor(id);if(token!==avatarGeneration)return;
  avatar=cached.actor;mixer=cached.mixer;avatar.visible=true;if(restoreTeePose())return;holdAddress();positionAvatar();const loading=loadClub();if(!clubBinding)await loading;
  }catch(e){console.warn('Golfer',e);$('status').textContent+='\nGolfer load failed: '+e.message;$('fatal').hidden=false;$('fatal').textContent='Golfer could not load: '+e.message;}finally{if(token===avatarGeneration){loadBusy=false;$('club').disabled=phase!=='ready';$('shot').disabled=phase!=='ready'||!clubBinding;}}}
-const clubSets={luigi:'lug',mario:'mar',daisy:'dsy',donkey:'dnk',hakkun:'hak',hanachan:'han',heyho:'hey',kinopico:'knp',kinopio:'knc',koopa:'kop',koopa_jr:'kjr',nokonoko:'nok',pauline:'pln',peach:'pch',rosetta:'ros',soba:'sob',teresa:'trs',udon:'udn',waluigi:'wlg',wario:'war',yoshi:'ysh',mii:'mii'};
+const clubSets={luigi:'lug',mario:'mar',daisy:'dsy',donkey:'dnk',hakkun:'hak',hanachan:'han',heyho:'hey',kinopico:'knc',kinopio:'knp',koopa:'kop',koopa_jr:'kjr',nokonoko:'nok',pauline:'pln',peach:'pch',rosetta:'ros',soba:'sob',teresa:'trs',udon:'udn',waluigi:'wlg',wario:'war',yoshi:'ysh',mii:'mii'};
 const nativeVector=v=>new T.Vector3(v[0],v[2],-v[1]);
 function equipmentEntry(id,type){
  const key=Object.keys(clubSets).sort((a,b)=>b.length-a.length).find(k=>id===k || id.startsWith(k+'_'));
@@ -1104,6 +1104,7 @@ function prepareActor(id){
  if(!actorCache.has(id)){
   const file=manifest.characters.find(c=>c.id===id).file,ownerWorld=world;
   const pending=prepareModel(file,({scene:actor,animations})=>{
+   if(id==='kinopico')restoreToadetteGolfRoot(animations);
    const skeletons=new Set();actor.traverse(mesh=>{if(mesh.isSkinnedMesh)skeletons.add(mesh.skeleton);});
    for(const skeleton of skeletons)retainSkinPalette(skeleton);
    actor.userData.cameraHead=actor.getObjectByName('face')??actor.getObjectByName('neck');
@@ -1172,6 +1173,7 @@ function prepareEquipment(entry){
  }
  return equipmentCache.get(entry.file);
 }
+function usesDriverGrips(id,type){return type==='driver' && (id==='kinopio' || id==='kinopico');}
 async function prepareRoundModels(){
  preview?.retain(roundPlayers);
  // Decode both players' native portraits before the first turn handover.
@@ -1191,7 +1193,7 @@ async function prepareRoundModels(){
    if(!clip||!grip||!head)continue;
    const act=mixer.clipAction(clip);act.reset().play();act.time=Math.min(1/60,clip.duration);mixer.update(0);
    prepareGrasp(actor,id);updateGrasp(actor);
-   const driverGrips=id==='kinopio' && type==='driver'?prepareDriverGrips(actor):null;
+   const driverGrips=usesDriverGrips(id,type)?prepareDriverGrips(actor):null;
    mixer.clipAction(strikeFitClip(actor,clip));
    const primary=driverGrips?.[0].marker??actor.userData.grasp?.marker??grip;
    const secondary=driverGrips?.[1].marker??right;
@@ -1212,7 +1214,7 @@ async function loadClub(){
  try{const model=equipmentCache.get(entry.file)?.ready??await prepareEquipment(entry);if(token!==clubToken||owner!==avatar)return;model.visible=true;greenVisibility(model,type==='putter');greenVisibility(owner,type==='putter');
  const {grip,rightGrip,head}=clubRig(avatar);if(!grip||!head)throw Error('club bones missing');
  const fit=avatar.userData.gripFits?.get(entry.file);
- const driverGrips=id==='kinopio' && type==='driver'?prepareDriverGrips(avatar):null;
+ const driverGrips=usesDriverGrips(id,type)?prepareDriverGrips(avatar):null;
  clubBinding={authoredWedgeAddress:id==='mario' && type==='wedge',driverGrips,fixedAnchor:fit?.fixedAnchor.clone()??(driverGrips?nativeVector(entry.clubOrigin):null),secondaryMarker:rightGrip,primaryOnly:fit?.separated,fitHands:type==='putter' && id==='mario',model,grip:driverGrips?.[0].marker??(fit?.separated && avatar.userData.grasp?avatar.userData.grasp.marker:grip),head,rightGrip:driverGrips?.[1].marker??(fit?.separated?null:rightGrip),face:nativeVector(entry.face),gripEnd:nativeVector(entry.gripEnd||entry.grip),shaftRoot:nativeVector(entry.shaftRoot||entry.grip),normal:measuredFaces[entry.file]?new T.Vector3(...measuredFaces[entry.file].normal):nativeFaceNormal(entry),referenceGrip:null,referenceModel:null};updateClub();containGrip(clubBinding);prepareClubStance();
  }catch(e){$('status').textContent+='\nClub load: '+e.message;$('fatal').hidden=false;$('fatal').textContent='Club could not load: '+e.message;}finally{if(token===clubToken&&owner===avatar)$('shot').disabled=phase!=='ready'||!clubBinding;}
 }

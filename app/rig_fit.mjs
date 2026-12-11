@@ -52,6 +52,33 @@ export function orientClubFromGrip(binding,twist){
 }
 
 
+// The 124-joint conversion calls the native player model's jntRoot jntRoot1.
+// The ordinary kinopico FSKAs author a fixed -90° yaw plus a per-clip offset
+// on that joint. Restore those tracks before creating either display or fit actions.
+const toadetteGolfOrigins={
+ driver:[1.06884706,-.035,-.131012633],
+ iron:[.994859815,-.035,-.107783101],
+ ironSwing:[.994874835,-.035,-.107783101],
+ wedge:[.864999533,-.035,-.090332076],
+ putter:[.289595097,-.035,-.107649252]
+};
+const toadetteGolfRotation=[0,-Math.SQRT1_2,0,Math.SQRT1_2];
+export function restoreToadetteGolfRoot(clips){
+ for(const clip of clips){
+  const motion=/^(driver|iron|wedge|putter)_(swing_all|wait_loop|waggle)$/.exec(clip.name);
+  if(!motion)continue;
+  const origin=toadetteGolfOrigins[clip.name==='iron_swing_all'?'ironSwing':motion[1]];
+  for(const track of clip.tracks){
+   const value=track.name==='jntRoot1.position'?origin:track.name==='jntRoot1.quaternion'?toadetteGolfRotation:null;
+   if(!value)continue;
+   // GLTFLoader may share an accessor between tracks. Give this one its own values.
+   const samples=new Float32Array(track.times.length*value.length);
+   for(let i=0;i<track.times.length;i++)samples.set(value,i*value.length);
+   track.values=samples;
+  }
+ }
+}
+
 // The grip below club_center is the equipment branch. The opposite wrist
 // carries a separate marker, which can leave the shaft during a one-hand swing.
 const clubRigs=new WeakMap();
