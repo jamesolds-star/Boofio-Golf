@@ -17,8 +17,8 @@ import {courseAmbience,courseMusic,prepareCourseMusic,scoreTheme,eventSound,prep
 import {assembleCourseObjects,visibleCourseObjects} from './course_objects.mjs';
 import {planCamera,drawPlan,resetPlan,zoomPlan,finderCamera,readFinder,tiltFinder,panFinder,steerFinder,resetFinder} from './shot_plan.mjs';
 import {latticeCentre,sphereCentre} from './ball_support.mjs';
-import {drawTravel,drawPinGuide,drawNativeHeader,drawNativeClubs,prepareClubMasks,renderFinder,playLayoutEvent,nativeButtonIcon} from './native_layout.mjs';
-import {prepareDriverLabels} from './shot_gauge.mjs';
+import {drawTravel,drawPinGuide,drawNativeHeader,drawNativeClubs,prepareClubMasks,renderFinder,playSpinEvent,nativeButtonIcon} from './native_layout.mjs';
+import {prepareDriverLabels,spinLabelAnchor} from './shot_gauge.mjs';
 import {gaugeReach,gaugeBend,greenBands,shapeHoldMs,shapeScaleMs,shapingDuration,shapingFraction} from './gauge_lie.mjs';
 import {puttRanges,puttSetting,puttRange,nextPuttRange,puttPower,puttFraction} from './putting.mjs';
 import {retainSkinPalette,restoreToadetteGolfRoot,setPuttPosture,prepareGrasp,updateGrasp,prepareDriverGrips,updateGraspFit,driverStrikeMarkers,clubHeadSurface,closestFacePoint,headSphereClearance,clubRig,strikeFitClip,canShareGrip,wristOrientation,orientClubFromGrip,fitPutterHands,containGrip,contactRotation,applyContactRotation,clubSoleClearance} from './rig_fit.mjs';
@@ -1871,11 +1871,6 @@ drawNativeClubs({ball:b,turn:turnSequence,items:Array.from(chosen.options,option
  icon:clubArt?.file?url(clubArt.file):undefined,info,infoButton});
 const shotMode=$('shotMode');
 shotMode.hidden=!['ready','meter','shape','moving'].includes(phase);
-if(phase==='shape' && spin && shotMode.dataset.spinFeedback!==String(spin)){
- const tag=spin>0?'topspin':spin===-2?'superbackspin':'backspin';
- playLayoutEvent('mt_'+tag,tag,{Text:{text:spin>0?'Topspin':spin===-2?'Super Backspin':'Backspin',outline:2}});
- shotMode.dataset.spinFeedback=String(spin);
-}else if(phase==='ready')delete shotMode.dataset.spinFeedback;
  if(!shotMode.hidden){
   shotPrompt('shotTypeAction','nx_y',spinChoice?spinLabels[$('spin').value]:phase==='ready'&&info&&!specialArmed?'Shot Type':'');
   shotPrompt('shotTopView','nx_x',phase==='ready'&&!info&&!specialArmed?'Top View':'');
@@ -1909,6 +1904,22 @@ if(!gaugeSample||gaugeSample.course!==terrain.c.id||gaugeSample.hole!==playingHo
  gaugeSample={course:terrain.c.id,hole:playingHole,club:gaugeClub,x:origin.x,z:origin.z,aim:gaugeAim,reach,addressLie:lieCode(surface(origin.x,origin.z)),bend:gaugeBend((x,z)=>ground(x,z,origin.y),origin.x,origin.z,gaugeAim,gaugeClub),green:greenBands(terrain,origin.x,origin.z,gaugeAim,reach,playingHole+1)};
 }
 updateGauge({reach,abbreviatedShape:legacyShortSweep(),capacity:sections?shapeSections(roundPlayers[active],1,ratingVersion):1,addressLie:gaugeSample.addressLie,bend:gaugeSample.bend,green:gaugeSample.green,displayUnit:setup.headerUnit,puttFeet,shift:meterShift,sections,landed:b.bounces>0 || phase==='result',power:Number($('power').value),locked:$('club').value==='putter'?puttFraction(shotPower,greenRange):shotPower,phase,shape,risk,sweep:phase==='shape'?shapingFraction(performance.now()-meterStart,shotPower,legacyShortSweep()):1,putt:$('club').value==='putter',range,driverYards:$('club').value==='driver'?driverLabel:null,distance:Math.hypot(cup.x-origin.x,cup.z-origin.z),lie:lieFor(surface(b.x,b.z)).name,stroke,score:(phase==='result' && b.mode==='holed'?b.strokes-terrain.c.pars[i]:0)+round[active]-priorPar,name:activeName});
+if(phase==='ready')delete shotMode.dataset.spinFeedback;
+else if(shotClub!=='putter' && !specialArmed && !planning && (!production||shell.state==='play') &&
+        ['shape','swing','moving'].includes(phase) && shotMode.dataset.spinFeedback!==String(spin) &&
+        performance.now()-meterStart>=(legacyShortSweep()?spinTapMs:shapeHoldMs)){
+ // The native title enters with the shaping sweep, after the second A/B tap window.
+ const tag=spin===0?'normalspin':spin>0?'topspin':spin===-2?'superbackspin':'backspin';
+ const stroke=meterStart;
+ shotMode.dataset.spinFeedback=String(spin);
+ playSpinEvent(tag,spinLabels[spin],spinLabelAnchor,(now,elapsed,lastOpaque)=>{
+  if(stroke!==meterStart || planning || !['shape','swing','moving'].includes(phase))return null;
+  // Preserve the authored exit after contact on browser swings that start
+  // after shaping. Short shots run the original track at normal speed.
+  const afterContact=phase==='moving'?Math.max(0,now-flightStart)*.06:0;
+  return Math.min(elapsed,lastOpaque+afterContact);
+ });
+}
 if(activePortraitKey!==activeId){activePortraitKey=activeId;$('activePortrait').hidden=true;bindPortrait(activeId,$('activePortrait'),nativeManifest,url,()=>activePortraitKey===activeId,assetBindings).catch(console.warn);}
 }
 function contactSound(lie,club){

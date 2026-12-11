@@ -59,6 +59,18 @@ function shapeFrames(sections,phase){
   return tier?Math.min(10*tier-1,phase==='shape'?Math.floor((now-arrows[i].started)*.06):10*tier-1):-1;
  });
 }
+// Left edge of the live meter at the power lock, including its bend and tilt.
+let lockedRim=null;
+export function spinLabelAnchor(){
+ if(!lockedRim)return null;
+ const meter=canvas.getBoundingClientRect(),play=document.getElementById('play').getBoundingClientRect();
+ const scale=Math.min(play.width/1920,play.height/1080);
+ if(!scale || !meter.width || !meter.height)return null;
+ return {
+  x:(meter.left-play.left+meter.width*lockedRim[0]/162-play.width/2)/scale,
+  y:(play.height/2-meter.top+play.top-meter.height*lockedRim[1]/500)/scale
+ };
+}
 function resetLayer(context,w,h){
  if(context.canvas.width!==w || context.canvas.height!==h){context.canvas.width=w;context.canvas.height=h;}
  context.setTransform(w/162,0,0,h/500,0,0);context.clearRect(0,0,162,500);
@@ -138,6 +150,7 @@ export function drawShotGauge(inputs){
   return wing*(widths[i]+f*(widths[i+1]-widths[i]));
  };
  function rim(t,side){return [x(t)+side,y(t)+side*tilt(t)];}
+ lockedRim=settled && !putt?rim(level,-half):null;
  function line(ctx,t,color,width){
   ctx.beginPath();ctx.moveTo(...rim(t,-half));ctx.lineTo(...rim(t,half));ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
  }

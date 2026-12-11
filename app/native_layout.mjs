@@ -587,6 +587,52 @@ export function playLayoutEvent(scene,track,bindings,extra=[]){
  }
  frame(started);
 }
+// The spin title and NICE SHOT have independent native layouts. Keep one
+// spin canvas so later spin choices replace the previous animation.
+let spinEventId=0;
+export function playSpinEvent(tag,label,anchor,clock){
+ const id=++spinEventId,key='mt_'+tag,layout=scenes[key],motion=layout.animations[key+'_'+tag];
+ const pane=layout.panes.find(p=>p.name==='Text'),[width,height]=pane.transform.slice(8);
+ const slide=motion.tracks.find(([pane,track,axis])=>pane==='Text'&&track==='FLPA'&&axis===0)[4].map(key=>key[1]);
+ const alpha=motion.tracks.find(([pane,track])=>pane==='TextRoot'&&track==='FLVC')[4];
+ const lastOpaque=alpha.filter(([,value])=>value===255).at(-1)[0];
+ // Cover the authored text box and its entry/exit positions, including the
+ // Text pane's slight upward offset. Only this strip is repainted.
+ const left=Math.min(...slide)-width-2,right=Math.max(...slide)+2,halfHeight=height/2+6;
+ const node=document.getElementById('nativeSpinEvent')??document.createElement('canvas');
+ if(!node.isConnected){
+  node.id='nativeSpinEvent';node.setAttribute('aria-hidden','true');
+  Object.assign(node.style,{position:'absolute',pointerEvents:'none'});
+  document.getElementById('play').append(node);
+ }
+ const ctx=node.getContext('2d'),started=performance.now();
+ const bindings={TextRoot:{0:-width/2,1:0},Text:{text:label.toUpperCase(),align:2,cellScale:.80}};
+ let revision=-1,lastFrame=-1;
+ function frame(now){
+  if(id!==spinEventId)return;
+  const t=clock(now,(now-started)*.06,lastOpaque);
+  if(t===null||t>motion.frames||!document.getElementById('console').hidden){node.hidden=true;return;}
+  if(revision!==gameFrame.revision){
+   const point=anchor();if(!point){node.hidden=true;return;}
+   const scale=Math.min(gameFrame.width/1920,gameFrame.height/1080);
+   const pixels=Math.min(gameFrame.bufferWidth/1920,gameFrame.bufferHeight/1080);
+   node.width=Math.ceil((right-left)*pixels);node.height=Math.ceil(halfHeight*2*pixels);
+   node.style.width=node.width*scale/pixels+'px';node.style.height=node.height*scale/pixels+'px';
+   // Measured in both low and high locks: the resting text ends just left
+   // of the bar, with its centre above the upper-left rim.
+   node.style.left=gameFrame.width/2+(point.x-26+left)*scale+'px';
+   node.style.top=gameFrame.height/2-(point.y+40+halfHeight)*scale+'px';
+   ctx.setTransform(pixels,0,0,pixels,-left*pixels,halfHeight*pixels);
+   revision=gameFrame.revision;lastFrame=-1;
+  }
+  if(t!==lastFrame){
+   ctx.clearRect(left,-halfHeight,right-left+2,halfHeight*2+2);
+   paintScene(ctx,key,bindings,[[tag,t]]);lastFrame=t;
+  }
+  node.hidden=false;requestAnimationFrame(frame);
+ }
+ frame(started);
+}
 export function nativeGuide(button){
  const s=scenes.prt_btn_guide,p=s.panes.find(p=>p.name==='t_btn_guide');
  const [w,h]=s.size,t=p.transform;
