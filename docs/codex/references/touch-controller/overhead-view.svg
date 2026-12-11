@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="739" height="415" viewBox="0 0 739 415">
+  <title>Overhead View — neutral translucent touch controller</title>
+  <desc>Reference overlay: left analogue stick, circular Back, and stacked R2/L2 pills. No face buttons.</desc>
+  <g opacity=".5" id="touch-controls">
+    <g id="left-stick"><circle cx="110.11" cy="314.15" r="74.7" fill="#bfc1bf"/><circle id="thumb" cx="110.11" cy="314.15" r="39" fill="#dedfde"/></g>
+    <g id="back"><circle cx="44.34" cy="210.82" r="27" fill="#898c89"/><path d="M48 200 L37 211 L48 222" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g font-family="system-ui,sans-serif" font-size="27" font-weight="600" text-anchor="middle" dominant-baseline="central" fill="#fff">
+      <g id="button-r2"><rect x="550" y="268.3" width="96" height="51" rx="25.5" fill="#999d99"/><text x="597.85" y="293.82">R2</text></g>
+      <g id="button-l2"><rect x="551.3" y="348.4" width="96" height="51" rx="25.5" fill="#999d99"/><text x="599.33" y="373.92">L2</text></g>
+    </g>
+  </g>
+</svg>
