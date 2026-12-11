@@ -21,7 +21,7 @@ The following centers are normalized to the actual displayed gameplay viewport (
 | R2 | hidden | 80.9,70.8 |
 | L2 | hidden | 81.1,90.1 |
 
-Shot joystick diameter about 31% of viewport height; face buttons about 16%. Overhead stick about 36% height, Back about 13%, trigger pills about 23% width and 12% height at the reference aspect ratio. Keep circles circular and use bounded size and safe-area adjustments on very small or unusual displays. Preserve shot meter visibility between X and the A/B column; maintain the club rail. Never squash the game, introduce a sidebar or move the original HUD simply to fit controls. SVG templates express the reference proportions, not mandatory stretched fullscreen bitmaps.
+Shot joystick diameter about 31% of viewport height; face buttons about 16%. Overhead stick about 36% height, Back about 13%, trigger pills about 13% width and 12% height at the reference aspect ratio. Keep circles circular and use bounded size and safe-area adjustments on very small or unusual displays. Preserve shot meter visibility between X and the A/B column; maintain the club rail. Never squash the game, introduce a sidebar or move the original HUD simply to fit controls. SVG templates express the reference proportions, not mandatory stretched fullscreen bitmaps.
 
 ## Input and settings
 
