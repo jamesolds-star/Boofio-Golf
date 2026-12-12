@@ -1606,8 +1606,8 @@ for(let seat=0;seat<players.length;seat++)if(seat!==active){
 guide.visible=ready&&!aimMarker;guide.position.copy(ballMesh.position);guide.setDirection(f);guide.setLength(putt?Math.min(5,Math.hypot(cup.x-b.x,cup.z-b.z)):10,.35,.22);
 const inMotion=['moving','result'].includes(phase);
 const selectedRange=putt?greenRange:estimatedRange($('club').value);
-const setup=planning==='finder'?finderCamera(p,f):planning?planCamera(p,f,selectedRange):addressCamera(inMotion && shotOrigin ? shotOrigin : p,f,putt,holeObjects.userData.onBonnyTee);
-let target=setup.target,desired=setup.position,desiredFov=setup.fov;
+const cameraSetup=planning==='finder'?finderCamera(p,f):planning?planCamera(p,f,selectedRange):addressCamera(inMotion && shotOrigin ? shotOrigin : p,f,putt,holeObjects.userData.onBonnyTee);
+let target=cameraSetup.target,desired=cameraSetup.position,desiredFov=cameraSetup.fov;
  if(!planning && !inMotion && !putt && avatar?.userData.cameraHead){
   const top=avatar.userData.cameraTop.getWorldPosition(new T.Vector3());
   const height=top.y-avatar.position.y;
